@@ -23,9 +23,33 @@ public record VDocument(String format, Source source, String background,
 
     public static final String FORMAT = "vdoc/1";
 
-    @JsonPropertyOrder({"width", "height", "sha256"})
+    /**
+     * The captured image. {@code width}/{@code height} and all node coordinates are in image pixels;
+     * {@code scale} is pixels per display point (2 for a Retina screenshot), omitted when 1.
+     */
+    @JsonPropertyOrder({"width", "height", "scale", "sha256"})
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Source(int width, int height, String sha256) {}
+    public record Source(int width, int height, Double scale, String sha256) {
+        public Source {
+            if (scale != null && !(scale > 0)) throw new IllegalArgumentException("scale must be positive: " + scale);
+            if (scale != null && scale == 1.0) scale = null;
+        }
+
+        public Source(int width, int height, String sha256) { this(width, height, null, sha256); }
+
+        /** Pixels per display point; 1 when not recorded. */
+        public double scaleOrOne() { return scale == null ? 1.0 : scale; }
+
+        /** Size in display points. */
+        public int pointWidth() { return (int) Math.round(width / scaleOrOne()); }
+        public int pointHeight() { return (int) Math.round(height / scaleOrOne()); }
+    }
+
+    /** Same document with a different display scale. */
+    public VDocument withScale(double scale) {
+        return new VDocument(format, new Source(source.width(), source.height(), scale, source.sha256()),
+            background, palette, root, interactions);
+    }
 
     public VDocument {
         palette = palette == null ? new TreeMap<>() : new TreeMap<>(palette);

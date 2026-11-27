@@ -33,9 +33,11 @@ public final class Main {
               --no-images         never emit raster fallback nodes
               --tessdata <dir>    tesseract language data directory
               --lang <code>       OCR language (default: eng)
-          view <page.vdoc>                          open the interactive viewer
+              --scale <n>         pixels per display point (default: from the PNG's DPI,
+                                  e.g. 2 for a Retina screenshot; 1 if unrecorded)
+          view <page.vdoc>                          open the interactive viewer at on-screen size
               --font <family>     font family (default: System)
-          render <page.vdoc> -o <output.png>        render to an image
+          render <page.vdoc> -o <output.png>        render to an image, in image pixels
               --width <px> --height <px>   viewport size (default: source size)
               --font <family>
           validate <page.vdoc> <original.png>       compare a reconstruction to its source
@@ -57,7 +59,7 @@ public final class Main {
         List<String> rest = Arrays.asList(argv).subList(1, argv.length);
         try {
             return switch (argv[0]) {
-                case "capture" -> capture(new Args(rest, Set.of("--no-ocr", "--no-images"), Set.of("--output", "--tessdata", "--lang")), out);
+                case "capture" -> capture(new Args(rest, Set.of("--no-ocr", "--no-images"), Set.of("--output", "--tessdata", "--lang", "--scale")), out);
                 case "view" -> view(new Args(rest, Set.of(), Set.of("--font")));
                 case "render" -> render(new Args(rest, Set.of(), Set.of("--output", "--width", "--height", "--font")), out);
                 case "validate" -> validate(new Args(rest, Set.of(), Set.of("--output", "--min-ssim", "--font")), out);
@@ -99,6 +101,11 @@ public final class Main {
             throw new IllegalStateException("could not load the tesseract library (" + e.getMessage()
                 + "); install tesseract or use --no-ocr");
         }
+        if (a.get("--scale") != null) {
+            double s = a.doubleOr("--scale", 1);
+            if (!(s > 0)) throw new Args.UsageException("--scale expects a positive number, got " + a.get("--scale"));
+            doc = doc.withScale(s);
+        }
         VDocCodec.write(doc, dest);
         out.println(summary(doc) + " -> " + dest);
         return 0;
@@ -114,8 +121,11 @@ public final class Main {
                 case Node.Image i -> images++;
             }
         }
-        return String.format(Locale.ROOT, "%dx%d: %d boxes, %d text, %d lines, %d images",
-            doc.source().width(), doc.source().height(), boxes, texts, lines, images);
+        double scale = doc.source().scaleOrOne();
+        String size = scale == 1 ? doc.source().width() + "x" + doc.source().height()
+            : String.format(Locale.ROOT, "%dx%d @%sx", doc.source().width(), doc.source().height(),
+                scale == Math.rint(scale) ? String.valueOf((int) scale) : String.valueOf(scale));
+        return String.format(Locale.ROOT, "%s: %d boxes, %d text, %d lines, %d images", size, boxes, texts, lines, images);
     }
 
     private static int view(Args a) throws IOException, InterruptedException {

@@ -82,6 +82,21 @@ public final class FixtureGenerator {
         return c.done();
     }
 
+    /**
+     * A dark article page drawn at {@code scale}x, like a Retina screenshot: a header with a bottom
+     * rule and an outlined card that runs off the bottom edge (so its outline is open). Ground-truth
+     * geometry is recorded in image pixels.
+     */
+    public static Fixture article(int scale) {
+        var c = new Canvas("article@" + scale + "x", 640, 360, 0x0F0F0F, scale);
+        c.label("Journal", 24, 34, 20, true, 0x8AB4F8);
+        c.rule(0, 52, 640, 0x2A2F38);
+        c.rect(80, 84, 480, 300, 0x1D242E, 0x394150, 12);
+        c.label("A title that sets the scene", 112, 136, 24, true, 0xE8EAED);
+        c.label("Body copy sits on the card in a muted tone.", 112, 176, 15, false, 0xBDC1C6);
+        return c.done();
+    }
+
     private static final class Canvas {
         final String name;
         final BufferedImage img;
@@ -89,12 +104,17 @@ public final class FixtureGenerator {
         final int bg;
         final List<Rect> rects = new ArrayList<>();
         final List<Label> labels = new ArrayList<>();
+        final int scale;
 
-        Canvas(String name, int w, int h, int bg) {
+        Canvas(String name, int w, int h, int bg) { this(name, w, h, bg, 1); }
+
+        Canvas(String name, int w, int h, int bg, int scale) {
             this.name = name;
             this.bg = bg;
-            img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            this.scale = scale;
+            img = new BufferedImage(w * scale, h * scale, BufferedImage.TYPE_INT_RGB);
             g = img.createGraphics();
+            g.scale(scale, scale);
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
@@ -112,7 +132,7 @@ public final class FixtureGenerator {
                 g.setStroke(new BasicStroke(1f));
                 g.draw(new RoundRectangle2D.Float(x + 0.5f, y + 0.5f, w - 1, h - 1, radius * 2f, radius * 2f));
             }
-            rects.add(new Rect(x, y, w, h, fill, stroke, radius));
+            rects.add(new Rect(x * scale, y * scale, w * scale, h * scale, fill, stroke, radius * scale));
         }
 
         void rule(int x, int y, int w, int color) {
@@ -124,7 +144,7 @@ public final class FixtureGenerator {
             g.setColor(new Color(color));
             g.setFont(new Font(Font.SANS_SERIF, bold ? Font.BOLD : Font.PLAIN, size));
             g.drawString(text, x, baseline);
-            labels.add(new Label(text, x, baseline, size, bold, color));
+            labels.add(new Label(text, x * scale, baseline * scale, size * scale, bold, color));
         }
 
         Fixture done() {

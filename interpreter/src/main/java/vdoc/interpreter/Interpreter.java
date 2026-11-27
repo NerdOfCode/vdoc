@@ -57,10 +57,43 @@ public final class Interpreter {
         byte[] bytes = Files.readAllBytes(png);
         BufferedImage img = ImageIO.read(new java.io.ByteArrayInputStream(bytes));
         if (img == null) throw new IOException("not a readable image: " + png);
-        return interpret(img, sha256(bytes));
+        return interpret(img, sha256(bytes), detectScale(bytes));
     }
 
     public VDocument interpret(BufferedImage img, String sha256) {
+        return interpret(img, sha256, 1.0);
+    }
+
+    /**
+     * Pixels per display point from the image's recorded resolution: a 144 DPI Retina screenshot gives
+     * 2. Rounded to quarter steps and clamped to [1, 4]; images without resolution metadata give 1.
+     */
+    public static double detectScale(byte[] imageBytes) {
+        try (var in = ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(imageBytes))) {
+            var readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) return 1.0;
+            var reader = readers.next();
+            try {
+                reader.setInput(in);
+                var meta = reader.getImageMetadata(0);
+                if (meta == null || !meta.isStandardMetadataFormatSupported()) return 1.0;
+                var root = (javax.imageio.metadata.IIOMetadataNode) meta.getAsTree("javax_imageio_1.0");
+                var nodes = root.getElementsByTagName("HorizontalPixelSize");
+                if (nodes.getLength() == 0) return 1.0;
+                double mmPerPixel = Double.parseDouble(((javax.imageio.metadata.IIOMetadataNode) nodes.item(0)).getAttribute("value"));
+                if (!(mmPerPixel > 0)) return 1.0;
+                double dpi = 25.4 / mmPerPixel;
+                double scale = Math.round(dpi / 72.0 * 4) / 4.0;
+                return Math.max(1.0, Math.min(4.0, scale));
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException e) {
+            return 1.0;
+        }
+    }
+
+    public VDocument interpret(BufferedImage img, String sha256, double scale) {
         Raster src = Raster.of(img);
         int background = src.borderMode();
         int[] seq = {0};
@@ -138,7 +171,7 @@ public final class Interpreter {
         // 4. raster fallback for what the shapes and text do not explain
         List<Draft> images = new ArrayList<>();
         if (opt.imageFallback()) {
-            images = residualImages(src, seg, explained, textMask, placed, seq);
+            images = residualImages(src, seg, explained, textMask, placed, seq, scale, rules);
         }
 
         for (Draft r : rules) {
@@ -154,7 +187,7 @@ public final class Interpreter {
         normalize(root, background);
         anchor(root);
         root.anchor = Anchor.parse("stretch stretch");
-        return emit(root, background, src, sha256);
+        return emit(root, background, src, sha256).withScale(scale);
     }
 
     private static void addText(TextLine line, Raster src, Raster cleaned, boolean[] textMask,
@@ -220,7 +253,7 @@ public final class Interpreter {
     }
 
     private List<Draft> residualImages(Raster src, Segmenter.Result seg, boolean[] explained, boolean[] textMask,
-                                       List<Draft> placed, int[] seq) {
+                                       List<Draft> placed, int[] seq, double scale, List<Draft> rules) {
         // a region whose color matches the fill of the box it sits in is just background
         Map<Draft, Draft> parents = parentMap(placed.getFirst());
         int[] background = {placed.getFirst().fill};
@@ -238,12 +271,16 @@ public final class Interpreter {
         }
         Mat m = new Mat(h, w, CvType.CV_8UC1);
         m.put(0, 0, mask);
-        // drop 1px anti-aliasing seams, then join the parts of an icon or photo
+        // long thin strokes (borders cut off by the image edge, separators) become rules, not images
+        rules.addAll(extractStrokes(src, m, scale, seq));
+        // drop anti-aliasing seams, then join the parts of an icon or photo
+        int seam = (int) Math.round(1 + scale);
+        int join = (int) Math.round(5 * scale);
         Mat open = new Mat();
         Imgproc.morphologyEx(m, open, Imgproc.MORPH_OPEN,
-            Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(2, 2)));
+            Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(seam, seam)));
         Mat grown = new Mat();
-        Imgproc.dilate(open, grown, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(5, 5)));
+        Imgproc.dilate(open, grown, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, new Size(join, join)));
         Mat lbl = new Mat(), stats = new Mat(), centroids = new Mat();
         int n = Imgproc.connectedComponentsWithStats(grown, lbl, stats, centroids, 8, CvType.CV_32S);
         byte[] openData = new byte[w * h];
@@ -260,11 +297,61 @@ public final class Interpreter {
             for (int yy = b.y(); yy < b.bottom(); yy++)
                 for (int xx = b.x(); xx < b.right(); xx++) if (openData[yy * w + xx] != 0) count++;
             if (count < opt.minImagePixels()) continue;
+            // a sparse page-sized web of leftover seams is not content worth a raster copy
+            if ((double) count / b.area() < 0.03 && b.area() > 0.02 * (double) w * h) continue;
             Draft d = new Draft(Draft.Kind.IMAGE, b, seq[0]++);
             d.imageData = png(src.crop(b));
             out.add(d);
         }
         for (Mat x : List.of(m, open, grown, lbl, stats, centroids)) x.release();
+        out.sort(Comparator.comparingInt((Draft d) -> d.bounds.y()).thenComparingInt(d -> d.bounds.x()));
+        return out;
+    }
+
+    /**
+     * Pulls long horizontal and vertical strokes out of {@code mask} (modified in place) and returns
+     * them as line drafts colored from the source pixels.
+     */
+    private static List<Draft> extractStrokes(Raster src, Mat mask, double scale, int[] seq) {
+        int length = (int) Math.round(24 * scale);
+        int maxThick = (int) Math.round(3 * scale);
+        List<Draft> out = new ArrayList<>();
+        for (boolean horizontal : new boolean[]{true, false}) {
+            Mat runs = new Mat();
+            Size k = horizontal ? new Size(length, 1) : new Size(1, length);
+            Imgproc.morphologyEx(mask, runs, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_RECT, k));
+            Mat lbl = new Mat(), stats = new Mat(), cent = new Mat();
+            int n = Imgproc.connectedComponentsWithStats(runs, lbl, stats, cent, 8, CvType.CV_32S);
+            int[] labels = new int[src.w * src.h];
+            lbl.get(0, 0, labels);
+            byte[] clear = new byte[src.w * src.h];
+            for (int i = 1; i < n; i++) {
+                Bounds b = new Bounds((int) stats.get(i, Imgproc.CC_STAT_LEFT)[0], (int) stats.get(i, Imgproc.CC_STAT_TOP)[0],
+                    (int) stats.get(i, Imgproc.CC_STAT_WIDTH)[0], (int) stats.get(i, Imgproc.CC_STAT_HEIGHT)[0]);
+                int thick = horizontal ? b.h() : b.w();
+                if (thick > maxThick) continue;
+                long r = 0, g = 0, bl = 0;
+                int cnt = 0;
+                for (int y = b.y(); y < b.bottom(); y++) {
+                    for (int x = b.x(); x < b.right(); x++) {
+                        int idx = y * src.w + x;
+                        if (labels[idx] != i) continue;
+                        int c = src.px[idx];
+                        r += Rgb.r(c); g += Rgb.g(c); bl += Rgb.b(c);
+                        cnt++;
+                        clear[idx] = 1;
+                    }
+                }
+                Draft d = new Draft(Draft.Kind.LINE, b, seq[0]++);
+                d.color = Rgb.of(Math.round((float) r / cnt), Math.round((float) g / cnt), Math.round((float) bl / cnt));
+                out.add(d);
+            }
+            byte[] data = new byte[src.w * src.h];
+            mask.get(0, 0, data);
+            for (int i = 0; i < data.length; i++) if (clear[i] != 0) data[i] = 0;
+            mask.put(0, 0, data);
+            for (Mat x : List.of(runs, lbl, stats, cent)) x.release();
+        }
         out.sort(Comparator.comparingInt((Draft d) -> d.bounds.y()).thenComparingInt(d -> d.bounds.x()));
         return out;
     }

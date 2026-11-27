@@ -40,9 +40,12 @@ final class ShapeClassifier {
             int filledArea = Core.countNonZero(filled);
             if (filledArea == 0) return Optional.empty();
             int radius = estimateRadius(w, h, filledArea);
-            double iou = roundedRectIoU(filled, w, h, radius);
+            long[] fit = roundedRectFit(filled, w, h, radius);
             filled.release();
-            if (iou < 0.92) return Optional.empty();
+            long inter = fit[0], union = fit[1];
+            // area agreement alone is too lenient for big regions (a notch can pass as a huge radius),
+            // so also bound the mismatch to about one pixel of error along the perimeter
+            if ((double) inter / union < 0.92 || union - inter > 2L * (w + h)) return Optional.empty();
 
             // Outline if nearly all pixels hug the bounding-box edges
             int perimeter = 2 * (w + h);
@@ -95,8 +98,8 @@ final class ShapeClassifier {
         return filled;
     }
 
-    /** Intersection-over-union between the filled region and an ideal rounded rectangle. */
-    private static double roundedRectIoU(Mat filled, int w, int h, int radius) {
+    /** {intersection, union} pixel counts between the filled region and an ideal rounded rectangle. */
+    private static long[] roundedRectFit(Mat filled, int w, int h, int radius) {
         byte[] data = new byte[(w + 2) * (h + 2)];
         filled.get(0, 0, data);
         long inter = 0, union = 0;
@@ -108,7 +111,7 @@ final class ShapeClassifier {
                 if (a || b) union++;
             }
         }
-        return union == 0 ? 0 : (double) inter / union;
+        return new long[]{inter, Math.max(1, union)};
     }
 
     static boolean insideRounded(int x, int y, int w, int h, int r) {

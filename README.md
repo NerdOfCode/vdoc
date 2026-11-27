@@ -27,7 +27,7 @@ alias vdoc="$PWD/cli/build/install/vdoc/bin/vdoc"
 ## Usage
 
 ```sh
-vdoc capture screenshot.png -o page.vdoc      # [--no-ocr] [--no-images] [--tessdata DIR] [--lang eng]
+vdoc capture screenshot.png -o page.vdoc      # [--no-ocr] [--no-images] [--tessdata DIR] [--lang eng] [--scale N]
 vdoc view page.vdoc                           # [--font FAMILY]
 vdoc render page.vdoc -o output.png           # [--width W] [--height H] [--font FAMILY]
 vdoc validate page.vdoc screenshot.png        # [--min-ssim 0.85] [-o render.png]
@@ -37,6 +37,17 @@ Exit codes: `0` ok, `1` validation below threshold, `2` usage error, `3` I/O or 
 
 `examples/` contains three sample screenshots and their captures. `examples/login.vdoc` also has
 hand-written interactions (see below).
+
+### Retina / HiDPI screenshots
+
+macOS screenshots are taken at 2 pixels per point, and their PNG header records 144 DPI. `capture` reads
+that header and stores `"scale" : 2.0` in `source`. Coordinates stay in image pixels, so OCR keeps full
+precision.
+
+- `view` draws the page at 1/scale, so it opens at the size it had on screen.
+- `render` and `validate` work in image pixels.
+
+If a PNG has no DPI recorded, the scale is 1. Use `--scale 2` to set it yourself.
 
 ### Viewer
 
@@ -50,7 +61,7 @@ hand-written interactions (see below).
 ```json
 {
   "format" : "vdoc/1",
-  "source" : { "width" : 640, "height" : 420, "sha256" : "…" },
+  "source" : { "width" : 640, "height" : 420, "scale" : 2.0, "sha256" : "…" },
   "background" : "#F1F3F4",
   "palette" : { "c0" : "#FFFFFF", "c1" : "#DADCE0" },
   "root" : { "id" : "n0", "type" : "box", "bounds" : {…}, "children" : [ … ] },
@@ -106,10 +117,13 @@ The code is in `interpreter/`, and `Interpreter.java` drives it.
 4. **Segmentation.** An 8-connected flood fill groups pixels within ±4 per channel of the seed color.
    Anti-aliased ramps therefore can't chain two different colors together.
 5. **Classification** (OpenCV contours) sorts regions into rounded rectangles, outlines and rules. A
-   rounded rectangle's radius comes from its missing-corner area, `(w·h − A)/(4 − π)`, and the fit is
-   checked by IoU. Four rules that frame a rectangle are reassembled into one outline.
-6. **Raster fallback.** Pixels that nothing above explains become `image` nodes. Morphology drops
-   anti-aliasing seams and joins the parts of icons.
+   rounded rectangle's radius comes from its missing-corner area, `(w·h − A)/(4 − π)`. The fit is checked
+   by IoU and by a boundary error of about 1px. Four rules that frame a rectangle are reassembled into one outline.
+6. **Raster fallback.** Pixels that nothing above explains go through three steps. First, long, thin,
+   straight strokes are pulled out as `line` nodes; these are typically borders that the image edge
+   cuts off. Next, morphology, with kernels sized to the scale, drops anti-aliasing seams and joins the
+   parts of icons. Finally, the remaining blobs become `image` nodes. A sparse, page-sized blob is
+   dropped instead of being copied as a raster.
 7. **Tree.** Nodes nest by containment. Redundant boxes are removed, an outline merges with its fill, and
    anchors are inferred. Siblings in the same row share an anchor.
 
@@ -133,6 +147,8 @@ A JavaFX Modena form, with gradients and focus rings, reconstructs at SSIM 0.982
 - Text is single-line. Paragraphs become one text node per line and don't reflow.
 - There is no font-family detection. Text renders in `--font` (default: the system UI font).
 - Shadows and gradients are flattened into neighboring fills.
+- Small logos can be misread. For example, OCR may read a bird icon as the letter "y", or a logo can
+  become a filled square.
 
 ## Modules
 

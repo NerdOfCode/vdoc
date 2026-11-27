@@ -44,4 +44,14 @@ class VDocCodecTest {
         assertEquals(0x202124, doc.color("#202124").orElseThrow());
         assertTrue(doc.color(null).isEmpty());
     }
+
+    @Test
+    void scaleIsOmittedAtOneAndKeptOtherwise() {
+        VDocument doc = Fixtures.sample();
+        assertFalse(VDocCodec.toJson(doc).contains("scale"));
+        assertFalse(VDocCodec.toJson(doc.withScale(1)).contains("scale"));
+        VDocument retina = VDocCodec.fromJson(VDocCodec.toJson(doc.withScale(2)));
+        assertEquals(2.0, retina.source().scaleOrOne());
+        assertEquals(200, retina.source().pointWidth());
+    }
 }
