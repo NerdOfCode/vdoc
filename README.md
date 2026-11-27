@@ -1,7 +1,7 @@
 # VDOC
 
-VDOC turns a screenshot into a `.vdoc` file, which is structured JSON. It then renders that file on its
-own in JavaFX. No HTML, CSS, JavaScript, browser, network access or AI model is involved.
+VDOC turns a screenshot into a `.vdoc` file, written in a small text format of its own. It then renders
+that file on its own in JavaFX. No HTML, CSS, JavaScript, browser, network access or AI model is involved.
 
 ```
 screenshot.png ──capture──▶ page.vdoc ──view────▶ interactive window
@@ -41,7 +41,7 @@ hand-written interactions (see below).
 ### Retina / HiDPI screenshots
 
 macOS screenshots are taken at 2 pixels per point, and their PNG header records 144 DPI. `capture` reads
-that header and stores `"scale" : 2.0` in `source`. Coordinates stay in image pixels, so OCR keeps full
+that header and records it in `source`, as in `source 3396x1798 @2x`. Coordinates stay in image pixels, so OCR keeps full
 precision.
 
 - `view` draws the page at 1/scale, so it opens at the size it had on screen.
@@ -56,53 +56,96 @@ If a PNG has no DPI recorded, the scale is 1. Use `--scale 2` to set it yourself
   text and Shortcut+C copies it. Esc clears the selection.
 - **Click** nodes that have `click` interactions.
 
-## The `.vdoc` format (`vdoc/1`)
+## The `.vdoc` format
 
-```json
-{
-  "format" : "vdoc/1",
-  "source" : { "width" : 640, "height" : 420, "scale" : 2.0, "sha256" : "…" },
-  "background" : "#F1F3F4",
-  "palette" : { "c0" : "#FFFFFF", "c1" : "#DADCE0" },
-  "root" : { "id" : "n0", "type" : "box", "bounds" : {…}, "children" : [ … ] },
-  "interactions" : [ … ]
+The format is plain text with one statement per line. Each node fits on one line, and braces show
+nesting. This is `examples/login.vdoc`:
+
+```
+vdoc 1
+source 640x420 sha256:ac82…
+background #F1F3F4
+color c0 #DADCE0
+color c1 #FFFFFF
+
+box n0 0,0 640x420 anchor=stretch,stretch fill=c6 {
+  box n1 170,40 300x340 anchor=center fill=c1 radius=12 {
+    text n2 196,69 82x24 size=26 bold color=c5 "Sign in"
+    box n3 195,112 250x40 anchor=stretch fill=c1 stroke=c0 radius=6 {
+      text n4 210,125 99x12 size=16 color=c2 "Email address"
+    }
+    box n7 195,232 250x42 anchor=stretch fill=c3 radius=8 alt.fill=#0B57D0 {
+      text n8 288,246 74x14 anchor=center size=19 bold color=c7 "Continue"
+    }
+    line n9 195,298 250x1 anchor=stretch color=c0
+    text n10 196,323 127x15 size=16 color=c4 "Forgot password?"
+  }
 }
+
+on click n7 toggleStyle
+on click n7 toggle n10
 ```
 
-| node type | fields |
-|-----------|--------|
-| `box`   | `fill`, `stroke`, `strokeWidth`, `radius`, `alt`, `children` |
-| `text`  | `text`, `size` (px), `bold`, `color`, `alt` |
-| `line`  | `color` (orientation follows from the bounds) |
-| `image` | `data` (base64 PNG): a raster fallback for regions that can't be vectorized |
+### Statements
 
-Fields that every node has:
+| statement | meaning |
+|-----------|---------|
+| `vdoc 1` | must be the first line |
+| `source WxH [@Sx] [sha256:HEX]` | image size in pixels, pixels per point, hash of the source image |
+| `background #RRGGBB` | page color (default `#FFFFFF`) |
+| `color NAME #RRGGBB` | a named palette color |
+| `KIND [ID] X,Y WxH attrs… [{ … }]` | a node; exactly one top-level `box` holds everything |
+| `on TRIGGER ID ACTION [TARGET]` | an interaction (see below) |
+| `data NAME BASE64` | PNG bytes for an `image` node; written at the end of the file |
+| `// …` | a whole-line comment |
 
-- **`id`**: assigned in depth-first order, so it is stable.
-- **`bounds`**: `{x, y, w, h}` in source pixels. For text, these are the ink bounds.
-- **`anchor`**: `"<left|right|center|stretch> <top|bottom|center|stretch>"`. It defaults to `left top`.
-- **`hidden`**
+### Nodes
 
-A color is either a literal `#RRGGBB` or a key into `palette`. Fields left at their default value are
-omitted.
+| kind | attributes |
+|------|------------|
+| `box`   | `fill=C` `stroke=C[/WIDTH]` `radius=N` `alt.fill=C` `alt.stroke=C`, children in `{ }` |
+| `text`  | `"string"` (required) `size=N` `bold` `color=C` `alt.color=C` |
+| `line`  | `color=C`; orientation follows from the bounds |
+| `image` | `ref=NAME`, pointing at a `data` statement. Identical images share one entry |
 
-**Determinism.** Keys always come out in a fixed order, numbers are integers, line endings are LF, and
-IDs and palette keys are assigned by stable rules. Capturing the same image twice gives byte-identical
-files.
+Attributes that every node can take:
+
+- **`anchor=H[,V]`**: H is `left|right|center|stretch` and V is `top|bottom|center|stretch`. The default
+  is `left,top`, and V can be left out when it's `top`.
+- **`hidden`**: the node starts out invisible.
+
+**Values.** Colors are `#RRGGBB` or a palette name. Coordinates are integers in source pixels; for text,
+they're the ink bounds. Attributes left at their default value are not written.
+
+**IDs.** IDs are optional when you write a file by hand. Missing ones get `n0, n1, …` in document order,
+skipping IDs already in use.
+
+**Text first.** Recognized text is the most important thing a capture produces, so the format is built
+around it:
+- Every text node is a single line, and the string comes last.
+- Siblings are written in reading order, so `grep '"' page.vdoc` reads like a transcript of the page.
+- Strings are lossless. Any Unicode is stored as-is, and only `"`, `\` and control characters are
+  escaped, as `\"` `\\` `\n` `\t` `\uXXXX`.
+
+**Strict parsing.** An unknown statement or attribute, a bad color, a missing string or an unclosed
+brace stops the parse with its position, for example `line 4:16: unterminated string`. Nothing is
+silently ignored.
+
+**Determinism.** Statements and attributes come out in a fixed order, numbers are integers, lines end
+in LF, and IDs and palette names follow stable rules. Capturing the same image twice gives
+byte-identical files. Comments aren't kept when a tool rewrites a file.
 
 ### Interactions (authored by hand)
 
-```json
-"interactions" : [
-  { "trigger" : "click", "on" : "n6", "action" : "toggleStyle" },
-  { "trigger" : "click", "on" : "n6", "action" : "toggle", "target" : "n10" }
-]
+```
+on click n7 toggleStyle
+on click n7 toggle n10
 ```
 
-| action | effect on `target` (defaults to `on`) |
+| action | effect on `TARGET` (defaults to the clicked node) |
 |--------|----------------------------------------|
 | `toggle`, `show`, `hide` | changes visibility, including the node's subtree |
-| `toggleStyle` | swaps between the base paint and the node's `alt` style, e.g. `"alt" : { "fill" : "#0B57D0" }` |
+| `toggleStyle` | swaps between the base paint and the node's `alt.*` attributes |
 
 ## How capture works
 
@@ -125,7 +168,8 @@ The code is in `interpreter/`, and `Interpreter.java` drives it.
    parts of icons. Finally, the remaining blobs become `image` nodes. A sparse, page-sized blob is
    dropped instead of being copied as a raster.
 7. **Tree.** Nodes nest by containment. Redundant boxes are removed, an outline merges with its fill, and
-   anchors are inferred. Siblings in the same row share an anchor.
+   anchors are inferred. Siblings in the same row share an anchor. Children are ordered for reading; a
+   text node moves after a sibling that overlaps it, so the text is never painted over.
 
 The renderer (`renderer/`) fits each text line's font size to its recorded ink height. It then scales
 the line horizontally to the recorded width, because fonts differ between the capture machine and the
@@ -154,7 +198,7 @@ A JavaFX Modena form, with gradients and focus rings, reconstructs at SSIM 0.982
 
 | module | contents |
 |--------|----------|
-| `core` | model records, JSON codec, `LayoutEngine` (anchor math), `ImageDiff` (SSIM/MAE) |
+| `core` | model records, `.vdoc` parser and writer, `LayoutEngine` (anchor math), `ImageDiff` (SSIM/MAE) |
 | `interpreter` | OpenCV and Tess4J pipeline. Test fixtures: `FixtureGenerator` (synthetic UIs with ground truth) |
 | `renderer` | JavaFX scene builder, PNG snapshot, viewer, text selection |
 | `cli` | `vdoc` command |

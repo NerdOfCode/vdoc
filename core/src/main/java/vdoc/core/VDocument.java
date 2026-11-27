@@ -1,7 +1,5 @@
 package vdoc.core;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashMap;
@@ -16,8 +14,6 @@ import java.util.TreeMap;
  *
  * <p>Color fields anywhere in the tree are either a literal {@code #RRGGBB} or a key into {@link #palette}.
  */
-@JsonInclude(JsonInclude.Include.NON_EMPTY)
-@JsonPropertyOrder({"format", "source", "background", "palette", "root", "interactions"})
 public record VDocument(String format, Source source, String background,
                         SortedMap<String, String> palette, Node.Box root, List<Interaction> interactions) {
 
@@ -27,8 +23,6 @@ public record VDocument(String format, Source source, String background,
      * The captured image. {@code width}/{@code height} and all node coordinates are in image pixels;
      * {@code scale} is pixels per display point (2 for a Retina screenshot), omitted when 1.
      */
-    @JsonPropertyOrder({"width", "height", "scale", "sha256"})
-    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Source(int width, int height, Double scale, String sha256) {
         public Source {
             if (scale != null && !(scale > 0)) throw new IllegalArgumentException("scale must be positive: " + scale);

@@ -8,7 +8,7 @@ final class Fixtures {
     private Fixtures() {}
 
     static VDocument sample() {
-        var label = new Node.Text("n3", new Bounds(20, 18, 80, 16), null, false, "Hello", 14, true, "#202124", null, null);
+        var label = new Node.Text("n3", new Bounds(20, 18, 80, 16), null, false, "Hello", 14, true, "#202124", null);
         var line = new Node.Line("n4", new Bounds(0, 59, 400, 1), Anchor.parse("stretch top"), false, "c1");
         var button = new Node.Box("n2", new Bounds(300, 12, 80, 28), Anchor.parse("right top"), false,
             "c0", null, 0, 6, new Style("#000000", null, null), List.of());

@@ -1,9 +1,7 @@
 package vdoc.core;
 
-import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 
 /** Axis-aligned integer rectangle in pixels. */
-@JsonPropertyOrder({"x", "y", "w", "h"})
 public record Bounds(int x, int y, int w, int h) {
 
     public Bounds {

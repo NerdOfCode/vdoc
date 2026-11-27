@@ -1,193 +1,33 @@
-{
-  "format" : "vdoc/1",
-  "source" : {
-    "width" : 800,
-    "height" : 360,
-    "sha256" : "73c8fab3573811236f122cc73172799bf07f34407e372433b30c9537ef890cd5"
-  },
-  "background" : "#FFFFFF",
-  "palette" : {
-    "c0" : "#184FA6",
-    "c1" : "#1A73E8",
-    "c10" : "#FDFEFD",
-    "c11" : "#FFFFFF",
-    "c2" : "#202124",
-    "c3" : "#34A853",
-    "c4" : "#3E4346",
-    "c5" : "#E5E6E9",
-    "c6" : "#E5E7EA",
-    "c7" : "#E8F0FE",
-    "c8" : "#FCFDFF",
-    "c9" : "#FDFDFD"
-  },
-  "root" : {
-    "type" : "box",
-    "id" : "n0",
-    "bounds" : {
-      "x" : 0,
-      "y" : 0,
-      "w" : 800,
-      "h" : 360
-    },
-    "anchor" : "stretch stretch",
-    "fill" : "c11",
-    "children" : [
-      {
-        "type" : "box",
-        "id" : "n1",
-        "bounds" : {
-          "x" : 0,
-          "y" : 0,
-          "w" : 800,
-          "h" : 64
-        },
-        "anchor" : "stretch top",
-        "fill" : "c2",
-        "children" : [
-          {
-            "type" : "box",
-            "id" : "n2",
-            "bounds" : {
-              "x" : 669,
-              "y" : 14,
-              "w" : 106,
-              "h" : 36
-            },
-            "anchor" : "right top",
-            "fill" : "c3",
-            "radius" : 18,
-            "children" : [
-              {
-                "type" : "text",
-                "id" : "n3",
-                "bounds" : {
-                  "x" : 693,
-                  "y" : 26,
-                  "w" : 58,
-                  "h" : 16
-                },
-                "anchor" : "center top",
-                "text" : "Sign up",
-                "size" : 17,
-                "bold" : true,
-                "color" : "c10"
-              }
-            ]
-          },
-          {
-            "type" : "text",
-            "id" : "n4",
-            "bounds" : {
-              "x" : 24,
-              "y" : 25,
-              "w" : 61,
-              "h" : 16
-            },
-            "text" : "Acme",
-            "size" : 22,
-            "bold" : true,
-            "color" : "c9"
-          },
-          {
-            "type" : "text",
-            "id" : "n5",
-            "bounds" : {
-              "x" : 301,
-              "y" : 27,
-              "w" : 62,
-              "h" : 12
-            },
-            "anchor" : "center top",
-            "text" : "Products",
-            "size" : 16,
-            "color" : "c6"
-          },
-          {
-            "type" : "text",
-            "id" : "n6",
-            "bounds" : {
-              "x" : 401,
-              "y" : 28,
-              "w" : 47,
-              "h" : 14
-            },
-            "anchor" : "center top",
-            "text" : "Pricing",
-            "size" : 15,
-            "color" : "c5"
-          }
-        ]
-      },
-      {
-        "type" : "box",
-        "id" : "n7",
-        "bounds" : {
-          "x" : 40,
-          "y" : 104,
-          "w" : 720,
-          "h" : 216
-        },
-        "anchor" : "stretch top",
-        "fill" : "c7",
-        "radius" : 17,
-        "children" : [
-          {
-            "type" : "box",
-            "id" : "n8",
-            "bounds" : {
-              "x" : 80,
-              "y" : 252,
-              "w" : 140,
-              "h" : 44
-            },
-            "fill" : "c1",
-            "radius" : 10,
-            "children" : [
-              {
-                "type" : "text",
-                "id" : "n9",
-                "bounds" : {
-                  "x" : 100,
-                  "y" : 267,
-                  "w" : 91,
-                  "h" : 14
-                },
-                "text" : "Get started",
-                "size" : 19,
-                "bold" : true,
-                "color" : "c8"
-              }
-            ]
-          },
-          {
-            "type" : "text",
-            "id" : "n10",
-            "bounds" : {
-              "x" : 83,
-              "y" : 151,
-              "w" : 211,
-              "h" : 30
-            },
-            "text" : "Build faster",
-            "size" : 41,
-            "bold" : true,
-            "color" : "c0"
-          },
-          {
-            "type" : "text",
-            "id" : "n11",
-            "bounds" : {
-              "x" : 81,
-              "y" : 209,
-              "w" : 324,
-              "h" : 17
-            },
-            "text" : "Ship interfaces without writing markup.",
-            "size" : 18,
-            "color" : "c4"
-          }
-        ]
-      }
-    ]
+vdoc 1
+source 800x360 sha256:73c8fab3573811236f122cc73172799bf07f34407e372433b30c9537ef890cd5
+background #FFFFFF
+color c0 #184FA6
+color c1 #1A73E8
+color c10 #FDFEFD
+color c11 #FFFFFF
+color c2 #202124
+color c3 #34A853
+color c4 #3E4346
+color c5 #E5E6E9
+color c6 #E5E7EA
+color c7 #E8F0FE
+color c8 #FCFDFF
+color c9 #FDFDFD
+
+box n0 0,0 800x360 anchor=stretch,stretch fill=c11 {
+  box n1 0,0 800x64 anchor=stretch fill=c2 {
+    box n2 669,14 106x36 anchor=right fill=c3 radius=18 {
+      text n3 693,26 58x16 anchor=center size=17 bold color=c10 "Sign up"
+    }
+    text n4 24,25 61x16 size=22 bold color=c9 "Acme"
+    text n5 301,27 62x12 anchor=center size=16 color=c6 "Products"
+    text n6 401,28 47x14 anchor=center size=15 color=c5 "Pricing"
+  }
+  box n7 40,104 720x216 anchor=stretch fill=c7 radius=17 {
+    text n8 83,151 211x30 size=41 bold color=c0 "Build faster"
+    text n9 81,209 324x17 size=18 color=c4 "Ship interfaces without writing markup."
+    box n10 80,252 140x44 fill=c1 radius=10 {
+      text n11 100,267 91x14 size=19 bold color=c8 "Get started"
+    }
   }
 }

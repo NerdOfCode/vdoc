@@ -1,182 +1,32 @@
-{
-  "format" : "vdoc/1",
-  "source" : {
-    "width" : 640,
-    "height" : 420,
-    "sha256" : "ac8256093725025122772adc23e90d8c872833a684cb4647cbd65fdf63e22d59"
-  },
-  "background" : "#F1F3F4",
-  "palette" : {
-    "c0" : "#DADCE0",
-    "c1" : "#FFFFFF",
-    "c2" : "#62666B",
-    "c3" : "#1A73E8",
-    "c4" : "#1E75E8",
-    "c5" : "#222326",
-    "c6" : "#F1F3F4",
-    "c7" : "#FDFEFF"
-  },
-  "root" : {
-    "type" : "box",
-    "id" : "n0",
-    "bounds" : {
-      "x" : 0,
-      "y" : 0,
-      "w" : 640,
-      "h" : 420
-    },
-    "anchor" : "stretch stretch",
-    "fill" : "c6",
-    "children" : [
-      {
-        "type" : "box",
-        "id" : "n1",
-        "bounds" : {
-          "x" : 170,
-          "y" : 40,
-          "w" : 300,
-          "h" : 340
-        },
-        "anchor" : "center top",
-        "fill" : "c1",
-        "radius" : 12,
-        "children" : [
-          {
-            "type" : "box",
-            "id" : "n2",
-            "bounds" : {
-              "x" : 195,
-              "y" : 112,
-              "w" : 250,
-              "h" : 40
-            },
-            "anchor" : "stretch top",
-            "fill" : "c1",
-            "stroke" : "c0",
-            "strokeWidth" : 1,
-            "radius" : 6,
-            "children" : [
-              {
-                "type" : "text",
-                "id" : "n3",
-                "bounds" : {
-                  "x" : 210,
-                  "y" : 125,
-                  "w" : 99,
-                  "h" : 12
-                },
-                "text" : "Email address",
-                "size" : 16,
-                "color" : "c2"
-              }
-            ]
-          },
-          {
-            "type" : "box",
-            "id" : "n4",
-            "bounds" : {
-              "x" : 195,
-              "y" : 168,
-              "w" : 250,
-              "h" : 40
-            },
-            "anchor" : "stretch top",
-            "fill" : "c1",
-            "stroke" : "c0",
-            "strokeWidth" : 1,
-            "radius" : 6,
-            "children" : [
-              {
-                "type" : "text",
-                "id" : "n5",
-                "bounds" : {
-                  "x" : 210,
-                  "y" : 181,
-                  "w" : 66,
-                  "h" : 12
-                },
-                "text" : "Password",
-                "size" : 16,
-                "color" : "c2"
-              }
-            ]
-          },
-          {
-            "type" : "box",
-            "id" : "n6",
-            "bounds" : {
-              "x" : 195,
-              "y" : 232,
-              "w" : 250,
-              "h" : 42
-            },
-            "anchor" : "stretch top",
-            "fill" : "c3",
-            "radius" : 8,
-            "alt" : { "fill" : "#0B57D0" },
-            "children" : [
-              {
-                "type" : "text",
-                "id" : "n7",
-                "bounds" : {
-                  "x" : 288,
-                  "y" : 246,
-                  "w" : 74,
-                  "h" : 14
-                },
-                "anchor" : "center top",
-                "text" : "Continue",
-                "size" : 19,
-                "bold" : true,
-                "color" : "c7"
-              }
-            ]
-          },
-          {
-            "type" : "line",
-            "id" : "n8",
-            "bounds" : {
-              "x" : 195,
-              "y" : 298,
-              "w" : 250,
-              "h" : 1
-            },
-            "anchor" : "stretch top",
-            "color" : "c0"
-          },
-          {
-            "type" : "text",
-            "id" : "n9",
-            "bounds" : {
-              "x" : 196,
-              "y" : 69,
-              "w" : 82,
-              "h" : 24
-            },
-            "text" : "Sign in",
-            "size" : 26,
-            "bold" : true,
-            "color" : "c5"
-          },
-          {
-            "type" : "text",
-            "id" : "n10",
-            "bounds" : {
-              "x" : 196,
-              "y" : 323,
-              "w" : 127,
-              "h" : 15
-            },
-            "text" : "Forgot password?",
-            "size" : 16,
-            "color" : "c4"
-          }
-        ]
-      }
-    ]
-  },
-  "interactions" : [
-    { "trigger" : "click", "on" : "n6", "action" : "toggleStyle" },
-    { "trigger" : "click", "on" : "n6", "action" : "toggle", "target" : "n10" }
-  ]
+vdoc 1
+source 640x420 sha256:ac8256093725025122772adc23e90d8c872833a684cb4647cbd65fdf63e22d59
+background #F1F3F4
+color c0 #DADCE0
+color c1 #FFFFFF
+color c2 #62666B
+color c3 #1A73E8
+color c4 #1E75E8
+color c5 #222326
+color c6 #F1F3F4
+color c7 #FDFEFF
+
+box n0 0,0 640x420 anchor=stretch,stretch fill=c6 {
+  box n1 170,40 300x340 anchor=center fill=c1 radius=12 {
+    text n2 196,69 82x24 size=26 bold color=c5 "Sign in"
+    box n3 195,112 250x40 anchor=stretch fill=c1 stroke=c0 radius=6 {
+      text n4 210,125 99x12 size=16 color=c2 "Email address"
+    }
+    box n5 195,168 250x40 anchor=stretch fill=c1 stroke=c0 radius=6 {
+      text n6 210,181 66x12 size=16 color=c2 "Password"
+    }
+    box n7 195,232 250x42 anchor=stretch fill=c3 radius=8 alt.fill=#0B57D0 {
+      text n8 288,246 74x14 anchor=center size=19 bold color=c7 "Continue"
+    }
+    line n9 195,298 250x1 anchor=stretch color=c0
+    text n10 196,323 127x15 size=16 color=c4 "Forgot password?"
+  }
 }
+
+// hand-written: clicking Continue darkens it and hides the "Forgot password?" link
+on click n7 toggleStyle
+on click n7 toggle n10

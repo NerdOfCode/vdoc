@@ -24,8 +24,8 @@ class RendererTest {
 
     /** 300x200 page: a right-anchored blue button, a hidden panel, and a label. */
     static VDocument doc() {
-        var label = new Node.Text("label", new Bounds(20, 20, 120, 18), null, false, "Hello world", 18, false, "#202124", null, null);
-        var buttonText = new Node.Text("btnText", new Bounds(214, 22, 52, 12), Anchor.parse("center top"), false, "Toggle", 14, true, "#FFFFFF", null, null);
+        var label = new Node.Text("label", new Bounds(20, 20, 120, 18), null, false, "Hello world", 18, false, "#202124", null);
+        var buttonText = new Node.Text("btnText", new Bounds(214, 22, 52, 12), Anchor.parse("center top"), false, "Toggle", 14, true, "#FFFFFF", null);
         var button = new Node.Box("button", new Bounds(200, 14, 80, 28), Anchor.parse("right top"), false,
             "c0", null, 0, 6, new Style("#0B57D0", null, null), List.of(buttonText));
         var panel = new Node.Box("panel", new Bounds(20, 60, 260, 120), Anchor.parse("stretch top"), true,

@@ -394,12 +394,30 @@ public final class Interpreter {
         }
         d.children.clear();
         d.children.addAll(out);
+        // reading order, so the file reads like the page; children also paint in this order
         d.children.sort(Comparator
-            .comparingInt((Draft c) -> c.kind == Draft.Kind.TEXT ? 1 : 0)
-            .thenComparingInt(c -> c.bounds.y())
+            .comparingInt((Draft c) -> c.bounds.y())
             .thenComparingInt(c -> c.bounds.x())
             .thenComparingLong(c -> -c.bounds.area())
             .thenComparingInt(c -> c.seq));
+        keepTextOnTop(d.children);
+    }
+
+    /** Moves a text after any later sibling that overlaps it, so no shape is painted over the text. */
+    private static void keepTextOnTop(List<Draft> kids) {
+        for (int i = 0; i < kids.size(); i++) {
+            Draft t = kids.get(i);
+            if (t.kind != Draft.Kind.TEXT) continue;
+            int last = -1;
+            for (int j = i + 1; j < kids.size(); j++) {
+                if (kids.get(j).kind != Draft.Kind.TEXT && kids.get(j).bounds.intersects(t.bounds)) last = j;
+            }
+            if (last > i) {
+                kids.remove(i);
+                kids.add(last, t);
+                i--;
+            }
+        }
     }
 
     private static boolean near(Bounds a, Bounds b, int tol) {
@@ -514,7 +532,7 @@ public final class Interpreter {
                     d.fill == null ? null : key.apply(d.fill), d.stroke == null ? null : key.apply(d.stroke),
                     d.stroke == null ? 0 : d.strokeWidth, d.radius, null, ch);
             }
-            case TEXT -> new Node.Text(id, d.bounds, d.anchor, false, d.text, d.size, d.bold, key.apply(d.color), null, null);
+            case TEXT -> new Node.Text(id, d.bounds, d.anchor, false, d.text, d.size, d.bold, key.apply(d.color), null);
             case LINE -> new Node.Line(id, d.bounds, d.anchor, false, key.apply(d.color));
             case IMAGE -> new Node.Image(id, d.bounds, d.anchor, false, d.imageData);
         };

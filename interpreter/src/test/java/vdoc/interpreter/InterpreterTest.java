@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import vdoc.core.Anchor;
 import vdoc.core.Bounds;
 import vdoc.core.Node;
 import vdoc.core.Rgb;
@@ -85,17 +86,25 @@ class InterpreterTest {
         VDocument doc = withOcr.interpret(FixtureGenerator.login().image(), "test");
         Node.Box card = (Node.Box) doc.root().children().getFirst();
         assertTrue(near(card.bounds(), 170, 40, 300, 340, 1), card.bounds().toString());
-        Node.Box email = (Node.Box) card.children().getFirst();
+        Node.Box email = (Node.Box) card.children().stream().filter(Node.Box.class::isInstance).findFirst().orElseThrow();
         assertEquals("Email address", ((Node.Text) email.children().getFirst()).text());
+    }
+
+    @Test
+    void textAppearsInReadingOrder() {
+        assumeTrue(ocr, "tesseract not installed");
+        VDocument doc = withOcr.interpret(FixtureGenerator.login().image(), "test");
+        List<String> texts = nodes(doc).stream().filter(Node.Text.class::isInstance).map(n -> ((Node.Text) n).text()).toList();
+        assertEquals(List.of("Sign in", "Email address", "Password", "Continue", "Forgot password?"), texts);
     }
 
     @Test
     void outputIsDeterministic() {
         Fixture f = FixtureGenerator.navbar();
-        String a = VDocCodec.toJson(withOcr.interpret(f.image(), "x"));
-        String b = VDocCodec.toJson(withOcr.interpret(f.image(), "x"));
+        String a = VDocCodec.format(withOcr.interpret(f.image(), "x"));
+        String b = VDocCodec.format(withOcr.interpret(f.image(), "x"));
         assertEquals(a, b);
-        assertEquals(a, VDocCodec.toJson(VDocCodec.fromJson(a)), "stable through a round trip");
+        assertEquals(a, VDocCodec.format(VDocCodec.parse(a)), "stable through a round trip");
     }
 
     @Test
@@ -109,8 +118,8 @@ class InterpreterTest {
     void anchorsFollowPlacement() {
         VDocument doc = withOcr.interpret(FixtureGenerator.navbar().image(), "x");
         Node.Box bar = (Node.Box) doc.root().children().getFirst();
-        assertEquals("stretch top", bar.anchor().encode());
+        assertEquals(Anchor.parse("stretch,top"), bar.anchor());
         Node.Box signUp = (Node.Box) bar.children().getFirst();
-        assertEquals("right top", signUp.anchor().encode());
+        assertEquals(Anchor.parse("right,top"), signUp.anchor());
     }
 }
