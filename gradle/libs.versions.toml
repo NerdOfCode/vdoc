@@ -1,0 +1,14 @@
+[versions]
+jackson = "2.23.0"
+opencv = "4.9.0-0"
+tess4j = "5.16.0"
+slf4j = "2.0.17"
+javafx = "25.0.5"
+junit = "5.14.5"
+
+[libraries]
+jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
+opencv = { module = "org.openpnp:opencv", version.ref = "opencv" }
+tess4j = { module = "net.sourceforge.tess4j:tess4j", version.ref = "tess4j" }
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
