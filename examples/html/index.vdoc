@@ -1,0 +1,55 @@
+vdoc 1
+source 1280x700 sha256:f9c1aa3a9d13ef56157e2e8db1e865227712370f4e39b057729753bdeab745d3
+background #F6F7F9
+color c0 #1F2328
+color c1 #FFFFFF
+color c10 #E6EDF3
+color c11 #F6F7F9
+color c2 #9DA7B3
+color c3 #D0D7DE
+color c4 #09672E
+color c5 #0969DA
+color c6 #0D1117
+color c7 #2DA44E
+color c8 #757575
+color c9 #D1F2D7
+
+box n0 0,0 1280x700 anchor=stretch,stretch fill=c11 {
+  box n1 0,0 1280x66 anchor=stretch fill=c6 {
+    text n2 32,23 46x16 size=20 bold color=c10 "Octo"
+    text n3 101,26 34x12 size=14 color=c2 "Docs"
+    text n4 150,26 44x14 size=14 color=c2 "Pricing"
+    text n5 209,26 30x14 size=14 color=c2 "Blog"
+    box n6 1171,16 77x34 anchor=right fill=c7 radius=6 {
+      text n7 1184,26 50x16 anchor=center size=16 bold color=c1 "Sign up"
+    }
+  }
+  box n8 260,98 760x240 anchor=center fill=c1 stroke=c3 radius=12 {
+    text n9 285,123 105x10 size=12 bold color=c5 "RELEASE NOTES"
+    text n10 285,136 484x30 size=32 bold color=c0 "Faster builds, “smarter” caches"
+    text n11 285,187 315x16 size=16 color=c0 "This release makes incremental builds up to"
+    text n12 604,187 67x13 size=16 bold color=c0 "3× faster"
+    text n13 674,187 291x16 size=16 color=c0 "by reusing work across branches. It also"
+    text n14 285,212 691x16 size=16 color=c0 "fixes a long-standing bug where caches were invalidated after every dependency update, which"
+    text n15 285,237 347x16 size=16 color=c0 "made CI noticeably slower for large repositories."
+    box n16 285,274 326x39 fill=c1 stroke=c3 radius=6 {
+      text n17 298,288 117x14 size=15 color=c8 "you@example.com"
+    }
+    box n18 623,283 57x21 fill=c9 radius=11 {
+      text n19 633,287 37x11 anchor=center size=13 color=c4 "Stable"
+    }
+    image n20 692,282 24x24 ref=img0
+  }
+  box n21 260,358 760x170 anchor=center fill=c1 stroke=c3 radius=12 {
+    text n22 285,383 124x24 size=24 bold color=c0 "Changelog"
+    text n23 312,426 9x9 size=16 color=c0 "•"
+    text n24 325,423 151x16 size=16 color=c0 "Parallel test sharding"
+    text n25 312,442 9x9 size=16 color=c0 "•"
+    text n26 325,439 213x16 size=16 color=c0 "Remote cache for monorepos"
+    text n27 312,458 9x9 size=16 color=c0 "•"
+    text n28 325,455 177x16 size=16 color=c0 "Fixed flaky lockfile writes"
+    text n29 285,489 98x11 size=13 color=c0 "Built 2026-01-01"
+  }
+}
+
+data img0 iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAABt0lEQVR4Xu2YvU4CQRSFeT8LTSzEwkhhLLTiDaxobLXQysKKRN9Bw0MYewGVTXA3IZgsO551I5m5d//EHTwFJ6eAZe49X1iYmZ2WIVNLXvhvbYCqtBJQknw+P0V3/eC899Y9HR8dvOxuwXiBt7iIjzAAw2RhDf0OKA4mH7c34+PDjKDcGIbBKJFdSlUXaBGF0+vL4d62Di43SlCIctmxQLWAZoPHUaetw+ob5Wgi++apCiiOp1cXOmA1oxUayghXZUDJfB70znTfvxgN0VYmWSoGiuPGaTKjbcn3VAjU4J3STu9dgfKBZoMH3aVZI0KmfisHaBGGo86+btGsEYEgmZ0LhGlD1/swgmS2Boon78P2ji72YQQhTgBIIEz2utKfEScAXKAkqblONWXEiTXYAcISrWt8O90XWHKAovu+LvBthNoMDhC2MrrAtxFqMzhAr90TXeDbCLUZHKA1zIfaCLUZHKC1zUC2EWozcAPR3TK6HzXd355uYqRbOugWV0O3/SDcoBm2Lawh3OQbtsegTFwPiqnYHqUN3WFDJqrjmKWYDqx+xHWktxTRoacjnmPhNWgDVCU6oC86O6lSUQoZ5QAAAABJRU5ErkJggg==

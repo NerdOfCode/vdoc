@@ -12,6 +12,7 @@ import net.sourceforge.tess4j.ITessAPI;
 import net.sourceforge.tess4j.Tesseract;
 import net.sourceforge.tess4j.Word;
 import vdoc.core.Bounds;
+import vdoc.core.Log;
 
 /** OCR through Tess4J. Words are recognized individually and then grouped into lines. */
 public final class TesseractTextDetector implements TextDetector {
@@ -75,8 +76,11 @@ public final class TesseractTextDetector implements TextDetector {
         t.setVariable("debug_file", "/dev/null");
 
         // second pass on the negative catches light text on dark fills
-        List<TextLine> candidates = new ArrayList<>(words(t, gray, scale, r));
-        candidates.addAll(words(t, invert(gray), scale, r));
+        Log.debug("ocr", "tesseract %s, lang %s, %dx upscale, %dx%d", tessdata, language, scale, r.w, r.h);
+        List<TextLine> normal = words(t, gray, scale, r), inverted = words(t, invert(gray), scale, r);
+        Log.debug("ocr", "words: %d normal pass, %d inverted pass", normal.size(), inverted.size());
+        List<TextLine> candidates = new ArrayList<>(normal);
+        candidates.addAll(inverted);
         candidates.sort(Comparator.comparingDouble((TextLine w) -> -w.confidence())
             .thenComparingInt(w -> w.bounds().y()).thenComparingInt(w -> w.bounds().x())
             .thenComparing(TextLine::text));
@@ -93,7 +97,10 @@ public final class TesseractTextDetector implements TextDetector {
         List<TextLine> out = new ArrayList<>();
         for (Word w : t.getWords(gray, ITessAPI.TessPageIteratorLevel.RIL_WORD)) {
             String text = w.getText() == null ? "" : w.getText().strip();
-            if (w.getConfidence() < minConfidence || !plausible(text)) continue;
+            if (w.getConfidence() < minConfidence || !plausible(text)) {
+                if (!text.isEmpty()) Log.debug("ocr", "rejected word \"%s\" conf %.0f", Log.clip(text, 30), w.getConfidence());
+                continue;
+            }
             Rectangle bb = w.getBoundingBox();
             int x0 = Math.floorDiv(bb.x, scale), y0 = Math.floorDiv(bb.y, scale);
             int x1 = Math.ceilDiv(bb.x + bb.width, scale), y1 = Math.ceilDiv(bb.y + bb.height, scale);

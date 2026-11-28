@@ -30,4 +30,8 @@ public record Bounds(int x, int y, int w, int h) {
     }
 
     public Bounds translate(int dx, int dy) { return new Bounds(x + dx, y + dy, w, h); }
+
+    /** Same form as in a {@code .vdoc} file: {@code x,y wxh}. */
+    @Override
+    public String toString() { return x + "," + y + " " + w + "x" + h; }
 }

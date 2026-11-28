@@ -2,7 +2,6 @@ package vdoc.interpreter;
 
 import java.util.ArrayList;
 import java.util.List;
-import vdoc.core.Anchor;
 import vdoc.core.Bounds;
 
 /** Mutable node used while the tree is being assembled. */
@@ -17,7 +16,6 @@ final class Draft {
     String text, imageData;
     int size;
     boolean bold;
-    Anchor anchor;
     final List<Draft> children = new ArrayList<>();
     /** Insertion order; used to break ties deterministically. */
     final int seq;

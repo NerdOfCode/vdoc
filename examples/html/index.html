@@ -1,0 +1,39 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Demo</title>
+<style>
+  body { margin:0; font-family: -apple-system, Helvetica, sans-serif; background:#F6F7F9; color:#1F2328; }
+  header { display:flex; align-items:center; gap:24px; padding:16px 32px; background:#0D1117; color:#E6EDF3; position:sticky; top:0; }
+  header .logo { font-weight:700; font-size:20px; }
+  header nav a { color:#9DA7B3; text-decoration:none; margin-right:16px; font-size:14px; }
+  header .cta { margin-left:auto; background:#2DA44E; color:white; border:0; border-radius:6px; padding:8px 14px; font-weight:600; }
+  main { max-width: 760px; margin: 32px auto; }
+  .card { background:white; border:1px solid #D0D7DE; border-radius:12px; padding:24px; margin-bottom:20px; }
+  h1 { font-size:32px; margin:0 0 8px; }
+  .tag { text-transform: uppercase; letter-spacing: .06em; font-size:12px; color:#0969DA; font-weight:600; }
+  p { line-height:1.6; font-size:16px; }
+  input { font-size:15px; padding:10px 12px; border:1px solid #D0D7DE; border-radius:6px; width:300px; }
+  .row { display:flex; gap:12px; align-items:center; }
+  .badge { background: oklch(0.93 0.05 150); color: oklch(0.45 0.12 150); border-radius:999px; padding:4px 10px; font-size:13px; }
+</style></head>
+<body>
+<header><span class="logo">Octo</span><nav><a href="#">Docs</a><a href="#">Pricing</a><a href="#">Blog</a></nav><button class="cta">Sign up</button></header>
+<main>
+  <div class="card">
+    <div class="tag">Release notes</div>
+    <h1>Faster builds, “smarter” caches</h1>
+    <p>This release makes incremental builds up to <b>3× faster</b> by reusing work across branches. It also fixes a long-standing bug where caches were invalidated after every dependency update, which made CI noticeably slower for large repositories.</p>
+    <div class="row"><input placeholder="you@example.com"><span class="badge">Stable</span>
+      <svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#E5534B"/></svg></div>
+  </div>
+  <div class="card" id="app"><em>Loading…</em></div>
+</main>
+<img src="https://example.com/tracker.gif" width="1" height="1">
+<script type="module">
+  const res = await fetch('./data.json');
+  const items = await res.json();
+  setTimeout(() => {
+    document.getElementById('app').innerHTML = '<h2 style="margin:0 0 12px">Changelog</h2><ul>' +
+      items.map(i => `<li>${i}</li>`).join('') + '</ul><small>Built ' + new Date().toISOString().slice(0,10) + '</small>';
+  }, 300);
+</script>
+</body></html>

@@ -17,6 +17,7 @@ public final class PngRenderer {
     private PngRenderer() {}
 
     public static BufferedImage render(VDocument doc, int width, int height, String fontFamily) {
+        vdoc.core.Log.debug("render", "%dx%d, %d nodes, font %s", width, height, doc.index().size(), fontFamily);
         return FxRuntime.call(() -> {
             FxScene s = new FxScene(doc, false, fontFamily);
             s.layout(width, height);

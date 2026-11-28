@@ -1,3 +1,15 @@
+/** JavaFX native classifier for the machine running the build. */
+val fxPlatform: String = run {
+    val os = System.getProperty("os.name").lowercase()
+    val arm = System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" }
+    when {
+        os.contains("mac") -> if (arm) "mac-aarch64" else "mac"
+        os.contains("win") -> "win"
+        else -> if (arm) "linux-aarch64" else "linux"
+    }
+}
+extra["fxPlatform"] = fxPlatform
+
 subprojects {
     apply(plugin = "java-library")
 
@@ -20,7 +32,7 @@ subprojects {
 
     tasks.withType<JavaCompile>().configureEach {
         options.encoding = "UTF-8"
-        options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-processing", "-Werror"))
+        options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-processing,-try", "-Werror"))
     }
 
     tasks.withType<Test>().configureEach {

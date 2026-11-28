@@ -20,9 +20,11 @@ import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
-import vdoc.core.Anchor;
+import vdoc.core.Anchors;
 import vdoc.core.Bounds;
+import vdoc.core.Log;
 import vdoc.core.Node;
+import vdoc.core.Palette;
 import vdoc.core.Rgb;
 import vdoc.core.VDocument;
 
@@ -57,7 +59,9 @@ public final class Interpreter {
         byte[] bytes = Files.readAllBytes(png);
         BufferedImage img = ImageIO.read(new java.io.ByteArrayInputStream(bytes));
         if (img == null) throw new IOException("not a readable image: " + png);
-        return interpret(img, sha256(bytes), detectScale(bytes));
+        double scale = detectScale(bytes);
+        Log.debug("capture", "read %s: %d bytes, %dx%d, scale %s", png, bytes.length, img.getWidth(), img.getHeight(), scale);
+        return interpret(img, sha256(bytes), scale);
     }
 
     public VDocument interpret(BufferedImage img, String sha256) {
@@ -83,6 +87,7 @@ public final class Interpreter {
                 double mmPerPixel = Double.parseDouble(((javax.imageio.metadata.IIOMetadataNode) nodes.item(0)).getAttribute("value"));
                 if (!(mmPerPixel > 0)) return 1.0;
                 double dpi = 25.4 / mmPerPixel;
+                Log.debug("capture", "image resolution %.1f dpi", dpi);
                 double scale = Math.round(dpi / 72.0 * 4) / 4.0;
                 return Math.max(1.0, Math.min(4.0, scale));
             } finally {
@@ -97,16 +102,24 @@ public final class Interpreter {
         Raster src = Raster.of(img);
         int background = src.borderMode();
         int[] seq = {0};
+        Log.debug("capture", "%dx%d, scale %s, background %s, options %s", src.w, src.h, scale, Rgb.hex(background), opt);
 
         // 1. text
-        List<TextLine> lines = text.detect(img);
+        List<TextLine> lines;
+        try (var t = Log.time("capture", "page OCR")) {
+            lines = text.detect(img);
+        }
         List<Draft> texts = new ArrayList<>();
         Raster cleaned = src.copy();
         boolean[] textMask = new boolean[src.w * src.h];
         for (TextLine line : lines) addText(line, src, cleaned, textMask, texts, seq);
 
         // 2-3. regions and shapes
-        Segmenter.Result seg = Segmenter.segment(cleaned, opt.colorTolerance());
+        Segmenter.Result seg;
+        try (var t = Log.time("capture", "segmentation")) {
+            seg = Segmenter.segment(cleaned, opt.colorTolerance());
+        }
+        Log.debug("capture", "%d color regions", seg.regions().size());
         ShapeClassifier classifier = new ShapeClassifier(seg.labels(), src.w);
         Draft root = new Draft(Draft.Kind.BOX, new Bounds(0, 0, src.w, src.h), seq[0]++);
         root.fill = background;
@@ -136,7 +149,9 @@ public final class Interpreter {
                 case Shape.Rule l -> ruleShapes.add(l);
             }
         }
+        Log.debug("capture", "shapes: %d boxes and outlines, %d rules", boxes.size(), ruleShapes.size());
         OutlineAssembler.Result outlines = OutlineAssembler.assemble(ruleShapes);
+        if (!outlines.rings().isEmpty()) Log.debug("capture", "reassembled %d outlines from split rules", outlines.rings().size());
         for (Shape.Ring g : outlines.rings()) {
             Draft d = new Draft(Draft.Kind.BOX, g.bounds(), seq[0]++);
             d.stroke = g.color();
@@ -162,6 +177,7 @@ public final class Interpreter {
         // light text on dark fills is often missed by whole-page OCR: retry inside each dark box
         for (Draft b : boxes) {
             if (b.fill == null || Rgb.luma(b.fill) >= 160 || b.bounds.w() < 16 || b.bounds.h() < 10) continue;
+            Log.debug("capture", "local OCR in dark box %s fill %s", b.bounds, Rgb.hex(b.fill));
             for (TextLine line : ocrInside(src, b)) {
                 boolean dup = texts.stream().anyMatch(t -> t.bounds.intersects(line.bounds()));
                 if (!dup) addText(line, src, null, textMask, texts, seq);
@@ -171,7 +187,10 @@ public final class Interpreter {
         // 4. raster fallback for what the shapes and text do not explain
         List<Draft> images = new ArrayList<>();
         if (opt.imageFallback()) {
-            images = residualImages(src, seg, explained, textMask, placed, seq, scale, rules);
+            try (var t = Log.time("capture", "raster fallback")) {
+                images = residualImages(src, seg, explained, textMask, placed, seq, scale, rules);
+            }
+            Log.debug("capture", "%d raster fallback images", images.size());
         }
 
         for (Draft r : rules) {
@@ -185,14 +204,14 @@ public final class Interpreter {
 
         // 5. cleanup, anchors, ids, palette
         normalize(root, background);
-        anchor(root);
-        root.anchor = Anchor.parse("stretch stretch");
         return emit(root, background, src, sha256).withScale(scale);
     }
 
     private static void addText(TextLine line, Raster src, Raster cleaned, boolean[] textMask,
                                 List<Draft> texts, int[] seq) {
         TextStyler.TextStyle st = TextStyler.style(src, line.bounds(), line.text());
+        Log.debug("text", "%-40s conf %.0f at %s size %d%s color %s", "\"" + Log.clip(line.text(), 38) + "\"",
+            line.confidence(), line.bounds(), st.size(), st.bold() ? " bold" : "", Rgb.hex(st.color()));
         Draft d = new Draft(Draft.Kind.TEXT, line.bounds(), seq[0]++);
         d.text = line.text();
         d.color = st.color();
@@ -298,7 +317,10 @@ public final class Interpreter {
                 for (int xx = b.x(); xx < b.right(); xx++) if (openData[yy * w + xx] != 0) count++;
             if (count < opt.minImagePixels()) continue;
             // a sparse page-sized web of leftover seams is not content worth a raster copy
-            if ((double) count / b.area() < 0.03 && b.area() > 0.02 * (double) w * h) continue;
+            if ((double) count / b.area() < 0.03 && b.area() > 0.02 * (double) w * h) {
+                Log.debug("capture", "dropped sparse residual blob %s (%d px)", b, count);
+                continue;
+            }
             Draft d = new Draft(Draft.Kind.IMAGE, b, seq[0]++);
             d.imageData = png(src.crop(b));
             out.add(d);
@@ -353,6 +375,7 @@ public final class Interpreter {
             for (Mat x : List.of(runs, lbl, stats, cent)) x.release();
         }
         out.sort(Comparator.comparingInt((Draft d) -> d.bounds.y()).thenComparingInt(d -> d.bounds.x()));
+        if (!out.isEmpty()) Log.debug("capture", "extracted %d long thin strokes as rules", out.size());
         return out;
     }
 
@@ -425,118 +448,29 @@ public final class Interpreter {
             && Math.abs(a.right() - b.right()) <= tol && Math.abs(a.bottom() - b.bottom()) <= tol;
     }
 
-    /**
-     * Heuristic anchors from how a child sits inside its parent. Items sharing a row with small gaps
-     * (a group of nav links, an icon next to its label) get one anchor so they move together.
-     */
-    private static void anchor(Draft parent) {
-        Bounds p = parent.bounds;
-        List<Draft> kids = parent.children;
-        Anchor.H[] h = new Anchor.H[kids.size()];
-        for (int i = 0; i < kids.size(); i++) {
-            Draft c = kids.get(i);
-            boolean canStretch = c.kind != Draft.Kind.TEXT && c.kind != Draft.Kind.IMAGE;
-            h[i] = horizontal(c.bounds, p, canStretch);
-        }
-        // row groups: union-find over non-stretched siblings that overlap vertically and sit close
-        int[] group = new int[kids.size()];
-        for (int i = 0; i < group.length; i++) group[i] = i;
-        for (int i = 0; i < kids.size(); i++) {
-            for (int j = i + 1; j < kids.size(); j++) {
-                if (h[i] == Anchor.H.STRETCH || h[j] == Anchor.H.STRETCH) continue;
-                Bounds a = kids.get(i).bounds, b = kids.get(j).bounds;
-                int overlap = Math.min(a.bottom(), b.bottom()) - Math.max(a.y(), b.y());
-                int gap = Math.max(a.x(), b.x()) - Math.min(a.right(), b.right());
-                if (overlap > 0.5 * Math.min(a.h(), b.h()) && gap <= 4 * Math.min(a.h(), b.h())) {
-                    int ri = root(group, i), rj = root(group, j);
-                    group[Math.max(ri, rj)] = Math.min(ri, rj);
-                }
-            }
-        }
-        Map<Integer, Bounds> unions = new TreeMap<>();
-        Map<Integer, Integer> sizes = new TreeMap<>();
-        for (int i = 0; i < kids.size(); i++) {
-            int r = root(group, i);
-            unions.merge(r, kids.get(i).bounds, Bounds::union);
-            sizes.merge(r, 1, Integer::sum);
-        }
-        for (int i = 0; i < kids.size(); i++) {
-            int r = root(group, i);
-            if (sizes.get(r) > 1) h[i] = horizontal(unions.get(r), p, false);
-        }
-        for (int i = 0; i < kids.size(); i++) {
-            Draft c = kids.get(i);
-            Bounds b = c.bounds;
-            int top = b.y() - p.y(), bottom = p.bottom() - b.bottom();
-            Anchor.V v = bottom < top && bottom <= 0.05 * p.h() && parent.anchor != null
-                && parent.anchor.v() == Anchor.V.STRETCH ? Anchor.V.BOTTOM : Anchor.V.TOP;
-            Anchor a = new Anchor(h[i], v);
-            c.anchor = a.equals(Anchor.DEFAULT) ? null : a;
-            anchor(c);
-        }
-    }
-
-    private static int root(int[] g, int i) {
-        while (g[i] != i) i = g[i];
-        return i;
-    }
-
-    static Anchor.H horizontal(Bounds b, Bounds p, boolean canStretch) {
-        int left = b.x() - p.x(), right = p.right() - b.right();
-        if (canStretch && (b.w() >= 0.9 * p.w()
-            || (left <= 0.1 * p.w() && right <= 0.1 * p.w() && b.w() > 0.5 * p.w()))) return Anchor.H.STRETCH;
-        boolean balanced = Math.abs(left - right) <= Math.max(3, 0.04 * p.w());
-        boolean floating = left > 0.25 * p.w() && right > 0.25 * p.w();
-        if ((balanced && left > 0.05 * p.w()) || floating) return Anchor.H.CENTER;
-        return right < left ? Anchor.H.RIGHT : Anchor.H.LEFT;
-    }
-
     private static VDocument emit(Draft root, int background, Raster src, String sha256) {
-        // palette: every color used, most frequent first
-        Map<Integer, Integer> usage = new TreeMap<>();
-        countColors(root, usage);
-        List<Integer> ordered = new ArrayList<>(usage.keySet());
-        ordered.sort(Comparator.comparingInt((Integer c) -> -usage.get(c)).thenComparingInt(c -> c));
-        Map<Integer, String> keyOf = new TreeMap<>();
-        TreeMap<String, String> palette = new TreeMap<>();
-        for (int i = 0; i < ordered.size(); i++) {
-            String key = "c" + i;
-            keyOf.put(ordered.get(i), key);
-            palette.put(key, Rgb.hex(ordered.get(i)));
-        }
         int[] next = {0};
-        Node.Box rootNode = (Node.Box) toNode(root, keyOf::get, next);
-        return new VDocument(VDocument.FORMAT, new VDocument.Source(src.w, src.h, sha256),
-            Rgb.hex(background), palette, rootNode, List.of());
+        Node.Box rootNode = Anchors.infer((Node.Box) toNode(root, next));
+        return Palette.compact(new VDocument(VDocument.FORMAT, new VDocument.Source(src.w, src.h, sha256),
+            Rgb.hex(background), new TreeMap<>(), rootNode, List.of()));
     }
 
-    private static void countColors(Draft d, Map<Integer, Integer> usage) {
-        switch (d.kind) {
-            case BOX -> {
-                if (d.fill != null) usage.merge(d.fill, 1, Integer::sum);
-                if (d.stroke != null) usage.merge(d.stroke, 1, Integer::sum);
-            }
-            case TEXT, LINE -> usage.merge(d.color, 1, Integer::sum);
-            case IMAGE -> { }
-        }
-        for (Draft c : d.children) countColors(c, usage);
-    }
-
-    private static Node toNode(Draft d, java.util.function.Function<Integer, String> key, int[] next) {
+    private static Node toNode(Draft d, int[] next) {
         String id = "n" + next[0]++;
         return switch (d.kind) {
             case BOX -> {
                 List<Node> ch = new ArrayList<>();
-                for (Draft c : d.children) ch.add(toNode(c, key, next));
-                yield new Node.Box(id, d.bounds, d.anchor, false,
-                    d.fill == null ? null : key.apply(d.fill), d.stroke == null ? null : key.apply(d.stroke),
+                for (Draft c : d.children) ch.add(toNode(c, next));
+                yield new Node.Box(id, d.bounds, null, false, hex(d.fill), hex(d.stroke),
                     d.stroke == null ? 0 : d.strokeWidth, d.radius, null, ch);
             }
-            case TEXT -> new Node.Text(id, d.bounds, d.anchor, false, d.text, d.size, d.bold, key.apply(d.color), null);
-            case LINE -> new Node.Line(id, d.bounds, d.anchor, false, key.apply(d.color));
-            case IMAGE -> new Node.Image(id, d.bounds, d.anchor, false, d.imageData);
+            case TEXT -> new Node.Text(id, d.bounds, null, false, d.text, d.size, d.bold, Rgb.hex(d.color), null);
+            case LINE -> new Node.Line(id, d.bounds, null, false, Rgb.hex(d.color));
+            case IMAGE -> new Node.Image(id, d.bounds, null, false, d.imageData);
         };
     }
+
+    private static String hex(Integer rgb) { return rgb == null ? null : Rgb.hex(rgb); }
 
     private static String png(BufferedImage img) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {

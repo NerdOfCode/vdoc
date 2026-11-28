@@ -30,6 +30,46 @@ class MainTest {
         assertEquals(2, run("capture", "x.png"));
         assertTrue(err.toString().contains("missing required option --output"));
         assertEquals(2, run("render", "a.vdoc", "-o", "b.png", "--width", "-5"));
+        assertEquals(2, run("convert", "https://example.com/", "-o", "x.vdoc", "--root", "."));
+        assertTrue(err.toString().contains("--root applies to local files only"));
+    }
+
+    @Test
+    void verboseIsGlobalAndGoesToStderr() throws Exception {
+        var f = FixtureGenerator.cards();
+        f.save(dir);
+        String png = dir.resolve("cards.png").toString(), vdoc = dir.resolve("c.vdoc").toString();
+        assertEquals(0, run("-v", "capture", png, "-o", vdoc, "--no-ocr"));
+        String log = err.toString();
+        assertTrue(log.contains("cli       vdoc capture"), log);
+        assertTrue(log.contains("capture   ") && log.contains("color regions"), log);
+        assertTrue(log.contains("segmentation:") && log.contains(" ms"), "step timings: " + log);
+        assertFalse(out.toString().contains("["), "debug output never goes to stdout");
+
+        err.reset();
+        assertEquals(0, run("capture", png, "-o", vdoc, "--no-ocr", "--verbose"));
+        assertTrue(err.toString().contains("color regions"), "accepted after the command too");
+
+        err.reset();
+        assertEquals(0, run("capture", png, "-o", vdoc, "--no-ocr"));
+        assertEquals("", err.toString(), "quiet without the flag");
+    }
+
+    @Test
+    void verboseErrorsIncludeAStackTrace() {
+        assertEquals(3, run("render", dir.resolve("missing.vdoc").toString(), "-o", "x.png"));
+        assertFalse(err.toString().contains("\tat "));
+        err.reset();
+        assertEquals(3, run("-v", "render", dir.resolve("missing.vdoc").toString(), "-o", "x.png"));
+        assertTrue(err.toString().contains("\tat "), err.toString());
+    }
+
+    @Test
+    void viewFlagIsAccepted() {
+        // the viewer itself needs a person to close it; just check the flag parses
+        assertEquals(3, run("convert", dir.resolve("nope.html").toString(), "-o", "x.vdoc", "--view"));
+        assertEquals(3, run("capture", dir.resolve("nope.png").toString(), "-o", "x.vdoc", "--view", "--no-ocr"));
+        assertFalse(err.toString().contains("unknown option"), err.toString());
     }
 
     @Test

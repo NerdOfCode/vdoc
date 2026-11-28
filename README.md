@@ -1,11 +1,12 @@
 # VDOC
 
-VDOC turns a screenshot into a `.vdoc` file, written in a small text format of its own. It then renders
-that file on its own in JavaFX. No HTML, CSS, JavaScript, browser, network access or AI model is involved.
+VDOC turns a screenshot or an HTML page (a local file or a URL) into a `.vdoc` file, written in a small
+text format of its own. It then renders that file on its own in JavaFX. No AI model is involved, and a
+`.vdoc` never contains or runs HTML, CSS or JavaScript. The network is used only when you convert a URL.
 
 ```
 screenshot.png ──capture──▶ page.vdoc ──view────▶ interactive window
-                                     ├─render──▶ output.png
+page.html ──────convert───▶          ├─render──▶ output.png
                                      └─validate▶ SSIM / MAE against the original
 ```
 
@@ -28,6 +29,8 @@ alias vdoc="$PWD/cli/build/install/vdoc/bin/vdoc"
 
 ```sh
 vdoc capture screenshot.png -o page.vdoc      # [--no-ocr] [--no-images] [--tessdata DIR] [--lang eng] [--scale N]
+vdoc convert page.html -o page.vdoc           # [--width 1280] [--height 800] [--no-js] [--root DIR] [--timeout MS] [--reference PNG]
+vdoc convert https://example.com -o page.vdoc # same options except --root; plus [--user-agent UA]
 vdoc view page.vdoc                           # [--font FAMILY]
 vdoc render page.vdoc -o output.png           # [--width W] [--height H] [--font FAMILY]
 vdoc validate page.vdoc screenshot.png        # [--min-ssim 0.85] [-o render.png]
@@ -35,8 +38,62 @@ vdoc validate page.vdoc screenshot.png        # [--min-ssim 0.85] [-o render.png
 
 Exit codes: `0` ok, `1` validation below threshold, `2` usage error, `3` I/O or runtime error.
 
-`examples/` contains three sample screenshots and their captures. `examples/login.vdoc` also has
+**`--view`.** `capture` and `convert` take `--view`, which opens the result in the viewer once the file
+is written.
+
+**`-v` / `--verbose`.** This works with every command and can go anywhere on the line, as in
+`vdoc -v convert …` or `vdoc convert … -v`. It prints timestamped debug lines to stderr; stdout stays
+the same. The details depend on the command:
+- **capture:** image resolution and scale, OCR passes and every word it rejected, each recognized line
+  with its confidence, box, size and color, the region and shape counts, outline reassembly, and raster
+  fallbacks.
+- **convert:** the site root and server port, every file served, every request blocked, progress while
+  waiting for the page to settle, the extracted items by kind, every text line, snapshot tiles and
+  raster crops.
+- **render / view / validate:** the document size, node count and screen size.
+
+With `-v`, errors also print a stack trace. Without it, other commands stay quiet.
+
+`examples/` contains three sample screenshots and their captures, plus `examples/html/`, a small page with a module script that `convert` handles. `examples/login.vdoc` also has
 hand-written interactions (see below).
+
+### Converting HTML
+
+`convert` loads a page in JavaFX's embedded WebKit. It reads the laid-out DOM directly, so text, colors,
+borders and radii are exact rather than guessed from pixels. The input can be a local file, which is
+converted offline and deterministically, or an `http(s)://` URL, which is fetched live.
+
+```sh
+vdoc convert examples/html/index.html -o page.vdoc --reference webkit.png
+vdoc validate page.vdoc webkit.png            # compare against WebKit's own rendering
+```
+
+- **Offline.** The page's folder is served from `127.0.0.1`, which makes ES modules, `fetch` of local
+  files and `/absolute/paths` work. Any remote request is blocked and listed on stderr. For a built SPA,
+  point at its `dist/index.html`, or pass `--root` when assets live above the page. Extensionless paths
+  fall back to the page, so client-side routes resolve.
+- **URLs** load straight from the site, with network access for that conversion only.
+  - The clock freeze and random seeding below can't be injected ahead of a remote page's scripts, so a
+    live page can convert differently each run. vdoc says so on stderr.
+  - The page counts as settled once its DOM, fonts and number of loaded resources have stopped changing.
+  - Requests go out as Safari on macOS, which is the engine this really is. Use `--user-agent` to
+    change that.
+  - `source` has no `sha256`, because there's no local file to hash.
+- **JavaScript runs by default,** so React, Vue and other SPAs render. Before page scripts run, the clock
+  is frozen at 2026-01-01T00:00Z and `Math.random` is seeded, which keeps conversion deterministic.
+  Conversion starts once the DOM, fonts and local requests have been quiet for 500ms, or when
+  `--timeout` expires. `--no-js` converts the static HTML only.
+- **The whole page is captured** at the given viewport width. `--height` is the viewport height, which
+  decides `vh` units.
+- **What becomes what:**
+  - Painted elements become `box` nodes. Unequal borders become `line` nodes.
+  - Each laid-out line of text becomes a `text` node. This includes CSS `text-transform`, list markers
+    and form values or placeholders.
+  - `img`, `svg`, `canvas`, `video`, icon fonts, native controls and CSS background images become 2×
+    `image` crops.
+  - Modern color syntax, such as `oklch()` and `color()`, is converted.
+- **Order.** Nodes stay in reading order. A positioned element moves later only when it overlaps
+  something it must paint over.
 
 ### Retina / HiDPI screenshots
 
@@ -51,7 +108,8 @@ If a PNG has no DPI recorded, the scale is 1. Use `--scale 2` to set it yourself
 
 ### Viewer
 
-- **Resize** the window and the layout reflows through each node's anchor.
+- **Resize** the window and the layout reflows through each node's anchor. Documents taller than the
+  window scroll.
 - **Select text**: drag inside a line, or double-click to select the whole line. Shortcut+A selects all
   text and Shortcut+C copies it. Esc clears the selection.
 - **Click** nodes that have `click` interactions.
@@ -191,6 +249,13 @@ A JavaFX Modena form, with gradients and focus rings, reconstructs at SSIM 0.982
 - Text is single-line. Paragraphs become one text node per line and don't reflow.
 - There is no font-family detection. Text renders in `--font` (default: the system UI font).
 - Shadows and gradients are flattened into neighboring fills.
+- HTML: text doesn't reflow when the viewer is resized. The page's fonts aren't kept, since text renders
+  in `--font`. Shadows, gradients and transforms aren't vectorized, though background images are kept as
+  rasters. Open shadow DOM and cross-origin iframes aren't read.
+- HTML: a local page that fetches data from a remote API renders without that data, because local
+  conversion is offline. Convert the deployed URL instead.
+- HTML: text decorations such as underlines aren't kept. JavaFX's WebKit shapes Arabic poorly in its own
+  rendering, so `--reference` images of RTL pages look wrong, though the extracted text is correct.
 - Small logos can be misread. For example, OCR may read a bird icon as the letter "y", or a logo can
   become a filled square.
 
@@ -201,6 +266,7 @@ A JavaFX Modena form, with gradients and focus rings, reconstructs at SSIM 0.982
 | `core` | model records, `.vdoc` parser and writer, `LayoutEngine` (anchor math), `ImageDiff` (SSIM/MAE) |
 | `interpreter` | OpenCV and Tess4J pipeline. Test fixtures: `FixtureGenerator` (synthetic UIs with ground truth) |
 | `renderer` | JavaFX scene builder, PNG snapshot, viewer, text selection |
+| `html` | HTML conversion: embedded WebKit, loopback file server, network guard, DOM extraction script |
 | `cli` | `vdoc` command |
 
 `./gradlew :interpreter:interpretFixtures` writes the fixtures and their captures to
