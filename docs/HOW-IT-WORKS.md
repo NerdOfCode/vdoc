@@ -30,8 +30,9 @@ vdoc validate page.vdoc webkit.png            # compare against WebKit's own ren
   - `source` has no `sha256`, because there's no local file to hash.
 - **In a worker.** The conversion runs in a separate JVM (`vdoc __convert-worker`) with an empty
   environment and its own temporary folder as home. The main process stops it at `--max-time` or
-  `--max-memory` (resident memory, checked with `ps`). It then parses the worker's `.vdoc` strictly and
-  writes it out itself.
+  `--max-memory` (resident memory, checked with `ps`). It then parses the worker's `.vdoc` strictly,
+  within the format's limits, and writes it out itself, so a compromised worker can't exhaust the
+  main process's memory with a hostile file.
   - On macOS the worker runs under `sandbox-exec`. The profile denies network access except for one
     loopback port, file contents in home, temp and external volumes except an allow-list, writes outside
     its folder, and starting any program but `java`. Elsewhere `--no-sandbox` is required.

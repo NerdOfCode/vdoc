@@ -42,6 +42,14 @@ class RendererTest {
     private static int rgb(BufferedImage img, int x, int y) { return img.getRGB(x, y) & 0xFFFFFF; }
 
     @Test
+    void refusesRenderSizesOverTheLimit() {
+        var e = assertThrows(IllegalArgumentException.class,
+            () -> PngRenderer.render(doc(), 100_000, 100_000, FxScene.DEFAULT_FONT));
+        assertTrue(e.getMessage().contains("render size"), e.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> PngRenderer.render(doc(), 20_000, 20_000, FxScene.DEFAULT_FONT));
+    }
+
+    @Test
     void paintsBoxesAndBackground() {
         BufferedImage img = PngRenderer.render(doc());
         assertEquals(300, img.getWidth());

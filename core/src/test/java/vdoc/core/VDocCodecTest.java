@@ -89,13 +89,15 @@ class VDocCodecTest {
 
     @Test
     void identicalImagesShareOneDataEntry() {
-        var a = new Node.Image("a", new Bounds(0, 0, 4, 4), null, false, "QUJD");
-        var b = new Node.Image("b", new Bounds(5, 0, 4, 4), null, false, "QUJD");
-        var c = new Node.Image("c", new Bounds(9, 0, 4, 4), null, false, "REVG");
+        String one = ImageData.encode(new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_RGB));
+        String two = ImageData.encode(new java.awt.image.BufferedImage(2, 1, java.awt.image.BufferedImage.TYPE_INT_RGB));
+        var a = new Node.Image("a", new Bounds(0, 0, 4, 4), null, false, one);
+        var b = new Node.Image("b", new Bounds(5, 0, 4, 4), null, false, one);
+        var c = new Node.Image("c", new Bounds(9, 0, 4, 4), null, false, two);
         var root = new Node.Box("r", new Bounds(0, 0, 20, 4), null, false, null, null, 0, 0, null, List.of(a, b, c));
         var doc = new VDocument(VDocument.FORMAT, new VDocument.Source(20, 4, null), "#FFFFFF", new TreeMap<>(), root, List.of());
         String out = VDocCodec.format(doc);
-        assertTrue(out.endsWith("\ndata img0 QUJD\ndata img1 REVG\n"), out);
+        assertTrue(out.endsWith("\ndata img0 " + one + "\ndata img1 " + two + "\n"), out);
         assertTrue(out.contains("image b 5,0 4x4 ref=img0"));
         assertEquals(doc, VDocCodec.parse(out));
     }

@@ -3,6 +3,7 @@ package vdoc.renderer;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +47,8 @@ public final class FxScene {
     private final VDocument doc;
     private final Pane canvas = new Pane();
     private final Map<String, Visual> visuals = new LinkedHashMap<>();
+    /** Decoded images by their data, so image nodes that share data decode it once. */
+    private final Map<String, Image> images = new HashMap<>();
     private final TextSelection selection;
     /** Follows {@code open} links; by default in the system browser. */
     private java.util.function.Consumer<String> linkHandler = FxScene::browse;
@@ -179,7 +182,7 @@ public final class FxScene {
     }
 
     private Visual imageVisual(Node.Image i, Group g) {
-        Image img = new Image(new ByteArrayInputStream(Base64.getDecoder().decode(i.data())));
+        Image img = images.computeIfAbsent(i.data(), d -> new Image(new ByteArrayInputStream(Base64.getDecoder().decode(d))));
         ImageView iv = new ImageView(img);
         iv.setSmooth(true);
         g.getChildren().add(iv);
