@@ -96,7 +96,7 @@ class HtmlConverterTest {
         g.fillRect(0, 0, 20, 20);
         g.dispose();
         ImageIO.write(dot, "png", site.resolve("dot.png").toFile());
-        converter = new HtmlConverter(HtmlConverter.Options.DEFAULT.withViewport(800, 600));
+        converter = new HtmlConverter(HtmlConverter.Options.DEFAULT.withViewport(800, 600).withJavascript(true));
     }
 
     private static List<Node> nodes(VDocument d) { return List.copyOf(d.index().values()); }
@@ -218,10 +218,35 @@ class HtmlConverterTest {
     }
 
     @Test
-    void noJsLeavesTheStaticShell() throws Exception {
-        var r = new HtmlConverter(HtmlConverter.Options.DEFAULT.withViewport(800, 600).withJavascript(false))
+    void scriptsAreOffByDefault() throws Exception {
+        assertFalse(HtmlConverter.Options.DEFAULT.javascript());
+        var r = new HtmlConverter(HtmlConverter.Options.DEFAULT.withViewport(800, 600))
             .convert(site.resolve("spa.html"));
         assertEquals(List.of("Loading…"), texts(r.document()));
+        assertEquals(1, r.scriptsSkipped());
+        assertEquals(0, converter.convert(site.resolve("spa.html")).scriptsSkipped(), "nothing skipped with --js");
+    }
+
+    @Test
+    void localPagesCannotReachOtherLoopbackServices() throws Exception {
+        var hits = new java.util.concurrent.atomic.AtomicInteger();
+        var other = com.sun.net.httpserver.HttpServer.create(
+            new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        other.createContext("/", ex -> { hits.incrementAndGet(); ex.sendResponseHeaders(204, -1); ex.close(); });
+        other.start();
+        try {
+            int port = other.getAddress().getPort();
+            Files.writeString(site.resolve("probe.html"), "<!doctype html><html><body><p>Probe</p>"
+                + "<img src=\"http://127.0.0.1:" + port + "/img.png\">"
+                + "<img src=\"http://localhost:" + port + "/img2.png\">"
+                + "<script>fetch('http://127.0.0.1:" + port + "/api').catch(() => {});</script></body></html>");
+            var r = converter.convert(site.resolve("probe.html"));
+            assertEquals(0, hits.get(), "the other loopback server was reached");
+            assertTrue(r.blocked().contains("http://127.0.0.1:" + port + "/img.png"), r.blocked().toString());
+            assertTrue(r.blocked().contains("http://127.0.0.1:" + port + "/api"), r.blocked().toString());
+        } finally {
+            other.stop(0);
+        }
     }
 
     @Test

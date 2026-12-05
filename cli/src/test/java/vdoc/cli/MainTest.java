@@ -106,6 +106,44 @@ class MainTest {
         }
     }
 
+    @Test
+    void convertRunsInAWorkerProcess() throws Exception {
+        assumeTrue(FxRuntime.available(), "no JavaFX display");
+        assumeTrue(Sandbox.unavailableReason() == null, "no sandbox on this OS");
+        Path page = dir.resolve("page.html");
+        Files.writeString(page, "<!doctype html><html><body style=\"font-family:Helvetica\"><p id=o>static</p>"
+            + "<script>document.getElementById('o').textContent = 'scripted'</script></body></html>");
+        Path vdoc = dir.resolve("page.vdoc"), ref = dir.resolve("ref.png");
+        assertEquals(0, run("convert", page.toString(), "-o", vdoc.toString(), "--reference", ref.toString()), err::toString);
+        assertTrue(Files.readString(vdoc).contains("\"static\""));
+        assertTrue(err.toString().contains("1 script(s) that did not run"), err.toString());
+        assertTrue(Files.size(ref) > 0);
+        err.reset();
+        assertEquals(0, run("convert", page.toString(), "-o", vdoc.toString(), "--js"), err::toString);
+        assertTrue(Files.readString(vdoc).contains("\"scripted\""));
+    }
+
+    @Test
+    void maxTimeStopsAHungPage() throws Exception {
+        assumeTrue(FxRuntime.available(), "no JavaFX display");
+        assumeTrue(Sandbox.unavailableReason() == null, "no sandbox on this OS");
+        Path page = dir.resolve("hang.html");
+        Files.writeString(page, "<!doctype html><p>x</p><script>setTimeout(() => { for (;;) {} }, 50)</script>");
+        long t0 = System.nanoTime();
+        assertEquals(3, run("convert", page.toString(), "-o", dir.resolve("h.vdoc").toString(), "--js",
+            "--timeout", "1000", "--max-time", "4"));
+        assertTrue(System.nanoTime() - t0 < 20_000_000_000L, "stopped promptly");
+        assertTrue(err.toString().contains("--max-time"), err.toString());
+        assertFalse(Files.exists(dir.resolve("h.vdoc")));
+    }
+
+    @Test
+    void convertLimitOptionsAreChecked() {
+        assertEquals(2, run("convert", "x.html", "-o", "x.vdoc", "--timeout", "5000", "--max-time", "5"));
+        assertTrue(err.toString().contains("--timeout must be shorter than --max-time"), err.toString());
+        assertEquals(2, run("convert", "x.html", "-o", "x.vdoc", "--max-memory", "0"));
+    }
+
     private static String[] concat(String[] a, String[] b) {
         String[] r = java.util.Arrays.copyOf(a, a.length + b.length);
         System.arraycopy(b, 0, r, a.length, b.length);

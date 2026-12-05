@@ -53,11 +53,16 @@ final class LocalServer implements AutoCloseable {
     private final AtomicLong lastActivity = new AtomicLong(System.nanoTime());
 
     LocalServer(Path root, Path entry, String inject) throws IOException {
+        this(root, entry, inject, 0);
+    }
+
+    /** @param port loopback port to listen on; 0 picks a free one */
+    LocalServer(Path root, Path entry, String inject, int port) throws IOException {
         this.root = root.toRealPath();
         this.entry = entry.toRealPath();
         if (!this.entry.startsWith(this.root)) throw new IllegalArgumentException(entry + " is not inside " + root);
         this.inject = inject;
-        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
         server.createContext("/", this::handle);
         server.start();
         Log.debug("server", "serving %s on %s", this.root, uriOf(this.root).resolve("/"));

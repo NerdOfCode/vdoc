@@ -43,12 +43,15 @@ public final class Main {
           convert <page.html|URL> -o <page.vdoc>    convert an HTML page: a local file (offline)
                                                     or an http(s) URL (fetched over the network)
               --width <px> --height <px>   viewport (default: 1280x800); the whole page is captured
-              --no-js             do not run the page's scripts (default: run them; SPAs need it)
+              --js                run the page's scripts (default: off; SPAs need it; trusted pages only)
               --root <dir>        directory served as the site root (local files; default: the page's folder)
               --user-agent <ua>   User-Agent to send (default: Safari on macOS)
-              --timeout <ms>      give up waiting for the page to settle (default: 15000)
+              --timeout <ms>      stop waiting for the page to settle (default: 15000)
               --reference <png>   also save WebKit's own rendering, for `validate`
               --view              open the result in the viewer afterwards
+              --max-time <s>      stop the whole conversion after this long (default: 60)
+              --max-memory <MB>   stop the conversion if it uses more memory (default: 2048)
+              --no-sandbox        convert without the OS sandbox (macOS only has one; trusted pages only)
           view <page.vdoc>                          open the interactive viewer at on-screen size
               --font <family>     font family (default: System)
           render <page.vdoc> -o <output.png>        render to an image, in image pixels
@@ -87,8 +90,12 @@ public final class Main {
             return switch (argv[0]) {
                 case "capture" -> capture(new Args(rest, Set.of("--no-ocr", "--no-images", "--view"),
                     Set.of("--output", "--tessdata", "--lang", "--scale")), out);
-                case "convert" -> convert(new Args(rest, Set.of("--no-js", "--view"),
-                    Set.of("--output", "--width", "--height", "--root", "--timeout", "--reference", "--user-agent")), out, err);
+                case "convert" -> convert(new Args(rest, Set.of("--js", "--view", "--no-sandbox"),
+                    Set.of("--output", "--width", "--height", "--root", "--timeout", "--reference", "--user-agent",
+                        "--max-time", "--max-memory")), out, err);
+                case ConvertWorker.COMMAND -> convertHere(new Args(rest, Set.of("--js"),
+                    Set.of("--output", "--width", "--height", "--root", "--timeout", "--reference", "--user-agent",
+                        "--server-port", "--egress-proxy")), err);
                 case "view" -> view(new Args(rest, Set.of(), Set.of("--font")));
                 case "render" -> render(new Args(rest, Set.of(), Set.of("--output", "--width", "--height", "--font")), out);
                 case "validate" -> validate(new Args(rest, Set.of(), Set.of("--output", "--min-ssim", "--font")), out);
@@ -161,45 +168,124 @@ public final class Main {
         return 0;
     }
 
-    private static int convert(Args a, PrintStream out, PrintStream err) throws IOException {
+    /**
+     * Converts in a {@link ConvertWorker}: a separate, sandboxed JVM with time and memory limits. A URL
+     * conversion reaches the network only through an {@link vdoc.html.EgressProxy} running here.
+     */
+    private static int convert(Args a, PrintStream out, PrintStream err) throws IOException, InterruptedException {
         String input = a.positional(0, "HTML page path or URL");
         boolean remote = input.regionMatches(true, 0, "http://", 0, 7) || input.regionMatches(true, 0, "https://", 0, 8);
         Path dest = Path.of(a.require("--output"));
         if (remote && a.get("--root") != null) throw new Args.UsageException("--root applies to local files only");
-        // macOS fixes Dock/no-Dock at toolkit start, so the viewer must be decided up front
-        if (a.flag("--view")) FxRuntime.startInteractive();
-        var opts = vdoc.html.HtmlConverter.Options.DEFAULT;
-        opts = opts.withViewport(a.intOr("--width", opts.width()), a.intOr("--height", opts.height()))
-            .withJavascript(!a.flag("--no-js"))
-            .withTimeout(a.intOr("--timeout", (int) opts.timeoutMillis()));
-        if (a.get("--root") != null) opts = opts.withRoot(Path.of(a.get("--root")));
-        if (a.get("--user-agent") != null) opts = opts.withUserAgent(a.get("--user-agent"));
-        var converter = new vdoc.html.HtmlConverter(opts);
-        vdoc.html.HtmlConverter.Result result;
+        long maxMillis = a.intOr("--max-time", 60) * 1000L;
+        long maxMemory = a.intOr("--max-memory", 2048) * (1L << 20);
+        if (a.intOr("--timeout", 15_000) >= maxMillis) throw new Args.UsageException("--timeout must be shorter than --max-time");
+        boolean sandbox = !a.flag("--no-sandbox");
+        if (sandbox && Sandbox.unavailableReason() != null) {
+            throw new IOException(Sandbox.unavailableReason()
+                + "; pass --no-sandbox to convert without one, only for pages you trust");
+        }
+        if (!sandbox) err.println("vdoc: converting without the OS sandbox (--no-sandbox)");
+
+        java.net.URI uri = null;
+        Path root = null;
         if (remote) {
-            java.net.URI uri;
             try {
                 uri = java.net.URI.create(input);
             } catch (IllegalArgumentException e) {
                 throw new Args.UsageException("not a valid URL: " + input);
             }
-            result = converter.convert(uri);
+            if (uri.getHost() == null) throw new Args.UsageException("not a valid URL: " + input);
         } else {
-            result = converter.convert(Path.of(input));
+            Path entry = Path.of(input).toAbsolutePath().normalize();
+            if (!Files.isRegularFile(entry)) throw new NoSuchFileException(input);
+            root = a.get("--root") != null ? Path.of(a.get("--root")).toAbsolutePath().normalize() : entry.getParent();
+            if (!Files.isDirectory(root)) throw new NoSuchFileException(root.toString());
+            input = entry.toString();
         }
-        if (a.get("--reference") != null) {
-            PngRenderer.write(result.reference(), Path.of(a.get("--reference")));
-            Log.debug("cli", "wrote WebKit reference %s", a.get("--reference"));
+        // macOS fixes Dock/no-Dock at toolkit start, so the viewer must be decided up front
+        if (a.flag("--view")) FxRuntime.startInteractive();
+
+        ConvertWorker.Work work = ConvertWorker.Work.create();
+        vdoc.html.EgressProxy proxy = null;
+        try {
+            Path page = work.out().resolve("page.vdoc"), reference = work.out().resolve("reference.png");
+            List<String> args = new java.util.ArrayList<>(List.of(input, "--output", page.toString()));
+            if (a.flag("--js")) args.add("--js");
+            for (String o : List.of("--width", "--height", "--timeout", "--user-agent")) {
+                if (a.get(o) != null) args.addAll(List.of(o, a.get(o)));
+            }
+            if (a.get("--reference") != null) args.addAll(List.of("--reference", reference.toString()));
+            ConvertWorker.Limits limits;
+            if (remote) {
+                proxy = new vdoc.html.EgressProxy(uri);
+                int port = proxy.address().getPort();
+                args.addAll(List.of("--egress-proxy", Integer.toString(port)));
+                limits = new ConvertWorker.Limits(maxMillis, maxMemory, sandbox, List.of(), List.of(), List.of(port));
+            } else {
+                int port = ConvertWorker.freePort();
+                args.addAll(List.of("--root", root.toString(), "--server-port", Integer.toString(port)));
+                limits = new ConvertWorker.Limits(maxMillis, maxMemory, sandbox, List.of(root), List.of(port), List.of(port));
+            }
+
+            int code = ConvertWorker.run(args, work, limits, err);
+            if (code != 0) return code;
+            // the worker is not trusted: its output is parsed strictly and written out again here
+            VDocument doc = VDocCodec.read(page);
+            if (a.get("--reference") != null) {
+                BufferedImage img = ImageIO.read(reference.toFile());
+                if (img == null) throw new IOException("the conversion worker produced no reference image");
+                PngRenderer.write(img, Path.of(a.get("--reference")));
+                Log.debug("cli", "wrote WebKit reference %s", a.get("--reference"));
+            }
+            if (proxy != null && !proxy.blocked().isEmpty()) {
+                List<String> blocked = proxy.blocked();
+                err.printf(Locale.ROOT, "vdoc: blocked %d request(s) to loopback or private network addresses:%n", blocked.size());
+                blocked.stream().limit(5).forEach(u -> err.println("  " + u));
+                if (blocked.size() > 5) err.println("  ...");
+            }
+            writeAndMaybeView(a, doc, dest, out);
+            return 0;
+        } finally {
+            if (proxy != null) proxy.close();
+            work.delete();
         }
+    }
+
+    /** The conversion itself, in this JVM: run by the worker process. */
+    private static int convertHere(Args a, PrintStream err) throws IOException {
+        String input = a.positional(0, "HTML page path or URL");
+        boolean remote = input.regionMatches(true, 0, "http://", 0, 7) || input.regionMatches(true, 0, "https://", 0, 8);
+        Path dest = Path.of(a.require("--output"));
+        var opts = vdoc.html.HtmlConverter.Options.DEFAULT;
+        opts = opts.withViewport(a.intOr("--width", opts.width()), a.intOr("--height", opts.height()))
+            .withJavascript(a.flag("--js"))
+            .withTimeout(a.intOr("--timeout", (int) opts.timeoutMillis()));
+        if (a.get("--root") != null) opts = opts.withRoot(Path.of(a.get("--root")));
+        if (a.get("--user-agent") != null) opts = opts.withUserAgent(a.get("--user-agent"));
+        if (a.get("--server-port") != null) opts = opts.withServerPort(a.intOr("--server-port", 0));
+        if (a.get("--egress-proxy") != null) {
+            opts = opts.withEgressProxy(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(),
+                a.intOr("--egress-proxy", 0)));
+        }
+        var converter = new vdoc.html.HtmlConverter(opts);
+        vdoc.html.HtmlConverter.Result result = remote
+            ? converter.convert(java.net.URI.create(input))
+            : converter.convert(Path.of(input));
+        if (a.get("--reference") != null) PngRenderer.write(result.reference(), Path.of(a.get("--reference")));
         if (!result.blocked().isEmpty()) {
-            err.printf(Locale.ROOT, "vdoc: blocked %d remote request(s) (conversion is offline):%n", result.blocked().size());
+            err.printf(Locale.ROOT, "vdoc: blocked %d request(s) (local conversion reaches only its own files):%n",
+                result.blocked().size());
             result.blocked().stream().limit(5).forEach(u -> err.println("  " + u));
             if (result.blocked().size() > 5) err.println("  ...");
         }
+        if (result.scriptsSkipped() > 0) err.printf(Locale.ROOT,
+            "vdoc: page has %d script(s) that did not run; pass --js if it renders with JavaScript (trusted pages only)%n",
+            result.scriptsSkipped());
         if (!result.settled()) err.println("vdoc: page did not settle before the timeout; captured it as it was");
         if (result.truncated()) err.println("vdoc: page is very tall; captured only the top part");
         if (remote) err.println("vdoc: fetched over the network; a live page can convert differently each time");
-        writeAndMaybeView(a, result.document(), dest, out);
+        VDocCodec.write(result.document(), dest);
         return 0;
     }
 

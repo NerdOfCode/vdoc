@@ -26,7 +26,7 @@ are just as useful as code. Attach the input image or HTML and the `.vdoc` it pr
 - **Tests must not use the internet.** `RemoteConvertTest` uses a local `HttpServer` as a stand-in for
   a remote site.
 - **Don't remove `-Dcom.sun.webkit.useHTTP2Loader=false`** from the cli or html JVM arguments. The
-  network guard that keeps local conversion offline only works with WebKit's legacy loader.
+  network guard that limits what a converted page can reach only works with WebKit's legacy loader.
 
 ## Module layout
 
@@ -37,8 +37,8 @@ Dependencies run `core` ← `interpreter`, `renderer` ← `html` ← `cli`.
 | `core` | model records, `.vdoc` parser and writer, `LayoutEngine` (anchor math and reflow), `Reflow`, `Paragraphs`, `ImageDiff` (SSIM/MAE) |
 | `interpreter` | screenshot pipeline: OpenCV and Tess4J. Test fixtures: `FixtureGenerator` (synthetic UIs with ground truth) |
 | `renderer` | JavaFX scene builder, PNG snapshot, viewer, text selection |
-| `html` | HTML conversion: embedded WebKit, loopback file server, network guard, DOM extraction script |
-| `cli` | the `vdoc` command |
+| `html` | HTML conversion: embedded WebKit, loopback file server, network guard, egress proxy, DOM extraction script |
+| `cli` | the `vdoc` command; `ConvertWorker` (conversion in a separate, limited JVM) and `Sandbox` (macOS profile) |
 
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) walks through both pipelines.
 
