@@ -23,9 +23,18 @@ jobs:
       contents: write  # create the release
 
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # to check the tag is on main
+      # Not actions/checkout: it can't fetch this SHA-256 repository (see ci.yml).
+      # Full history of main, to check the tag is on it.
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
+          git -c http.extraheader="$auth" fetch -q --no-tags origin \
+            "+refs/heads/main:refs/remotes/origin/main" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
 
       - name: Check tag
         id: version
