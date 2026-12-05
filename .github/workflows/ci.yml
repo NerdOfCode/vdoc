@@ -30,7 +30,9 @@ jobs:
         run: |
           git init -q --object-format=sha256 .
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
+          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64)
+          echo "::add-mask::$b64"  # GitHub masks the token itself, not its base64 form
+          auth="AUTHORIZATION: basic $b64"
           git -c http.extraheader="$auth" fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
           git log -1 --format='%H %s'
