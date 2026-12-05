@@ -38,14 +38,14 @@ jobs:
           git log -1 --format='%H %s'
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           # pinned: output is byte-identical only for a given JDK (PNG/JPEG encoders, font metrics)
           java-version: '25'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4  # also validates the wrapper jar
+        uses: gradle/actions/setup-gradle@v5  # also validates the wrapper jar
 
       - name: Install Tesseract
         run: |
@@ -79,7 +79,7 @@ jobs:
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-reports
           path: |
