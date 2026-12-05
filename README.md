@@ -121,6 +121,9 @@ document format for experiments.
 **Poor fit:** faithful archiving of web pages (use WARC or SingleFile), extracting structured data,
 accessibility, and anything that has to keep working on Linux or Windows today.
 
+**Potential uses** that VDOC doesn't support yet, such as rendering pages for a web crawler or search
+engine, are in [docs/USE-CASES.md](docs/USE-CASES.md).
+
 ## Pitfalls
 
 Read this before you rely on VDOC for anything.
@@ -280,6 +283,8 @@ blog screenshot (`blogpost.png`), and `examples/html/`, a small page with a modu
   interactions, and the rules for determinism and strict parsing.
 - [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) explains what `convert` turns into what, the screenshot
   pipeline step by step, HiDPI handling, and fixture scores.
+- [docs/USE-CASES.md](docs/USE-CASES.md) explores potential uses, starting with web crawling and
+  search: what VDOC would add, what stands in the way, and what would need to be built.
 - [CONTRIBUTING.md](CONTRIBUTING.md) covers building, testing, the module layout and the rules a
   change must keep.
 
