@@ -6,7 +6,7 @@ import vdoc.core.Bounds;
 
 /** Mutable node used while the tree is being assembled. */
 final class Draft {
-    enum Kind { BOX, TEXT, LINE, IMAGE }
+    enum Kind { BOX, PARA, TEXT, LINE, IMAGE }
 
     final Kind kind;
     Bounds bounds;
@@ -16,6 +16,8 @@ final class Draft {
     String text, imageData;
     int size;
     boolean bold;
+    /** Paragraph alignment; only for {@link Kind#PARA}. */
+    vdoc.core.Node.Para.Align align;
     final List<Draft> children = new ArrayList<>();
     /** Insertion order; used to break ties deterministically. */
     final int seq;

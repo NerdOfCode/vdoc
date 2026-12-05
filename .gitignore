@@ -3,3 +3,8 @@ build/
 *.iml
 .idea/
 out/
+.DS_Store
+# scratch outputs from local runs (not fixtures)
+/page.vdoc
+/ref.png
+/blogpost.vdoc

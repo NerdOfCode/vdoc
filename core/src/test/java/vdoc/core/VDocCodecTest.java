@@ -129,8 +129,13 @@ class VDocCodecTest {
         "box 0,0 10x10 {\\n  image 1,1 2x2 ref=x\\n}       | 4 | 17 | no 'data x' statement",
         "box a 0,0 10x10 {\\n  line a 0,0 1x1\\n}          | 4 | 3  | duplicate id 'a'",
         "box 0,0 10x10\\non click n0 toggle zz          | 5 | 1  | interaction targets unknown node: zz",
-        "box 0,0 10x10 {\\n  line 0,0 1x1 {\\n  }\\n}         | 4 | 16 | only boxes can have children",
+        "box 0,0 10x10 {\\n  line 0,0 1x1 {\\n  }\\n}         | 4 | 16 | only boxes and paras can have children",
+        "box 0,0 10x10 {\\n  para 0,0 9x9 {\\n    line 0,0 1x1\\n  }\\n} | 5 | 5 | a para holds only text nodes",
+        "box 0,0 10x10 {\\n  para 0,0 9x9 align=middle\\n}  | 4 | 16 | expected align=left",
         "box 0,0 10x10 anchor=sideways                 | 3 | 15 | bad anchor 'sideways'",
+        "box 0,0 10x10\\non click n0 open https://x.y   | 4 | 18 | expected a quoted URL",
+        "box 0,0 10x10\\non click n0 open               | 4 | 13 | expected: on TRIGGER ID open",
+        "box 0,0 10x10\\non click n0 toggle \"n0\"        | 4 | 20 | unexpected string",
         "box 0,0 10x10\\nbox 0,0 10x10                  | 4 | 1  | only one top-level node",
         "box 0,0 10x10 {                               | 3 | 15 | unclosed '{'",
         "frame 0,0 10x10                               | 3 | 1  | unknown statement 'frame'",
@@ -142,6 +147,19 @@ class VDocCodecTest {
         assertTrue(e.getMessage().contains(message), e.getMessage());
         assertEquals(line, e.line, e.getMessage());
         assertEquals(column, e.column, e.getMessage());
+    }
+
+    @Test
+    void linksRoundTripWithAnyUrl() {
+        String url = "https://example.com/a b?q=\"x\"&r={1}#frag";
+        String src = HEAD + "box 0,0 10x10 {\n  text t 1,1 5x5 \"Docs\"\n}\n\non click t open " + VDocWriter.quote(url) + "\n";
+        VDocument doc = VDocCodec.parse(src);
+        Interaction in = doc.interactions().getFirst();
+        assertTrue(in.isLink());
+        assertEquals(url, in.target());
+        String out = VDocCodec.format(doc);
+        assertTrue(out.endsWith("\non click t open \"https://example.com/a b?q=\\\"x\\\"&r={1}#frag\"\n"), out);
+        assertEquals(doc, VDocCodec.parse(out));
     }
 
     @Test

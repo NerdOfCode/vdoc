@@ -17,9 +17,14 @@ import java.util.Map;
  * box n0 0,0 640x420 anchor=stretch,stretch fill=#F1F3F4 {
  *   text n1 20,18 80x16 size=14 bold color=c0 "Hello"
  *   image n2 300,10 24x24 ref=img0
+ *   para n3 20,40 300x34 align=center {
+ *     text n4 22,40 296x14 size=14 color=c0 "A paragraph that wrapped"
+ *     text n5 101,60 138x14 size=14 color=c0 "onto two lines"
+ *   }
  * }
  *
  * on click n1 toggle n2
+ * on click n4 open "https://example.com/docs"
  *
  * data img0 iVBORw0KGgo…
  * </pre>
@@ -47,7 +52,7 @@ public final class VDocWriter {
             out.append('\n');
             for (Interaction in : doc.interactions()) {
                 out.append("on ").append(in.trigger()).append(' ').append(in.on()).append(' ').append(in.action());
-                if (in.target() != null) out.append(' ').append(in.target());
+                if (in.target() != null) out.append(' ').append(in.isLink() ? quote(in.target()) : in.target());
                 out.append('\n');
             }
         }
@@ -62,6 +67,7 @@ public final class VDocWriter {
         out.append("  ".repeat(depth));
         out.append(switch (n) {
             case Node.Box b -> "box";
+            case Node.Para p -> "para";
             case Node.Text t -> "text";
             case Node.Line l -> "line";
             case Node.Image i -> "image";
@@ -81,6 +87,9 @@ public final class VDocWriter {
                 }
                 if (box.radius() != 0) out.append(" radius=").append(box.radius());
                 alt(out, box.alt());
+            }
+            case Node.Para p -> {
+                if (p.align() != Node.Para.Align.LEFT) out.append(" align=").append(p.align().encode());
             }
             case Node.Text t -> {
                 if (t.size() != 0) out.append(" size=").append(t.size());

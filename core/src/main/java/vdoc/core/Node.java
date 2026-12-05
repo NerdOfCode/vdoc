@@ -32,6 +32,34 @@ public sealed interface Node {
         }
     }
 
+    /**
+     * A paragraph: text lines that rewrap together when the paragraph's width changes. The children are
+     * the lines (or runs of differently styled text within lines) as laid out at the source width, in
+     * reading order, so at that width it renders exactly like plain text nodes.
+     */
+    record Para(String id, Bounds bounds, Anchor anchor, boolean hidden, Align align, List<Node> children) implements Node {
+        public enum Align {
+            LEFT, CENTER, RIGHT, JUSTIFY;
+
+            public String encode() { return name().toLowerCase(java.util.Locale.ROOT); }
+
+            public static Align parse(String s) { return valueOf(s.toUpperCase(java.util.Locale.ROOT)); }
+        }
+
+        public Para {
+            align = align == null ? Align.LEFT : align;
+            children = children == null ? List.of() : List.copyOf(children);
+            for (Node c : children) {
+                if (!(c instanceof Text)) throw new IllegalArgumentException("a para holds only text nodes");
+            }
+        }
+
+        /** The children, typed. */
+        public List<Text> runs() {
+            return children.stream().map(Text.class::cast).toList();
+        }
+    }
+
     /** A horizontal or vertical rule; orientation follows from the bounds' aspect ratio. */
     record Line(String id, Bounds bounds, Anchor anchor, boolean hidden, String color) implements Node {}
 

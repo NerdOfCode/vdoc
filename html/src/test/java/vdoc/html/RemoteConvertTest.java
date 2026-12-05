@@ -36,7 +36,8 @@ class RemoteConvertTest {
                 body = "setTimeout(() => { document.getElementById('out').textContent = 'Rendered by script'; }, 300);";
             } else {
                 body = "<!doctype html><html><head><script src=\"/app.js\" defer></script></head>"
-                    + "<body style=\"font-family:Helvetica\"><h1>Remote page</h1><p id=\"out\">pending</p></body></html>";
+                    + "<body style=\"font-family:Helvetica\"><h1>Remote page</h1><p id=\"out\">pending</p>"
+                    + "<a href=\"/about\" style=\"display:block;width:120px\">About</a></body></html>";
             }
             byte[] b = body.getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().set("Content-Type", type);
@@ -57,7 +58,9 @@ class RemoteConvertTest {
         assertTrue(r.settled());
         List<String> texts = r.document().index().values().stream()
             .filter(Node.Text.class::isInstance).map(n -> ((Node.Text) n).text()).toList();
-        assertEquals(List.of("Remote page", "Rendered by script"), texts);
+        assertEquals(List.of("Remote page", "Rendered by script", "About"), texts);
+        var link = r.document().interactions().getFirst();
+        assertEquals(url().resolve("/about").toString(), link.target(), "remote links are stored absolute");
         assertTrue(r.blocked().isEmpty(), "nothing is blocked for URLs");
         assertNull(r.document().source().sha256(), "no source file to hash");
     }

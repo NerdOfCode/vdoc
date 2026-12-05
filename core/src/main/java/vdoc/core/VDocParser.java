@@ -21,8 +21,8 @@ import java.util.regex.Pattern;
  *           | "background" COLOR
  *           | "color" NAME COLOR
  * node      = KIND [ID] X","Y W"x"H { attr | flag | STRING } [ "{" { node } "}" ]
- * KIND      = box | text | line | image
- * on        = "on" TRIGGER ID ACTION [TARGET]
+ * KIND      = box | para | text | line | image     (para holds text nodes only)
+ * on        = "on" TRIGGER ID ACTION [TARGET]     (for "open", TARGET is a quoted URL)
  * data      = "data" NAME BASE64
  * </pre>
  * Node ids are optional when writing by hand; missing ones are assigned {@code n0, n1, …} in document
@@ -211,7 +211,13 @@ public final class VDocParser {
                 case "on" -> {
                     List<Tok> st = statement();
                     if (st.size() < 4 || st.size() > 5) throw err(kw, "expected: on TRIGGER ID ACTION [TARGET]");
-                    for (Tok t : st) if (t.type() != T.WORD) throw err(t, "unexpected string");
+                    boolean open = st.get(3).text().equals(Interaction.OPEN);
+                    for (int k = 0; k < st.size(); k++) {
+                        Tok t = st.get(k);
+                        boolean url = open && k == 4;
+                        if (url != (t.type() == T.STRING)) throw err(t, url ? "expected a quoted URL" : "unexpected string");
+                    }
+                    if (open && st.size() != 5) throw err(st.get(3), "expected: on TRIGGER ID open \"URL\"");
                     interactions.add(new Interaction(st.get(1).text(), st.get(2).text(), st.get(3).text(),
                         st.size() == 5 ? st.get(4).text() : null));
                     endLine();
@@ -223,7 +229,7 @@ public final class VDocParser {
                     if (data.put(name, st.get(2).text()) != null) throw err(st.get(1), "duplicate data " + name);
                     endLine();
                 }
-                case "box", "text", "line", "image" -> {
+                case "box", "para", "text", "line", "image" -> {
                     if (root != null) throw err(kw, "only one top-level node is allowed; nest it inside the root box");
                     root = node();
                     if (!root.kind.equals("box")) throw err(kw, "the top-level node must be a box");
@@ -294,14 +300,17 @@ public final class VDocParser {
 
         if (peek().type() == T.OPEN) {
             Tok open = next();
-            if (!r.kind.equals("box")) throw err(open, "only boxes can have children");
+            boolean para = r.kind.equals("para");
+            if (!r.kind.equals("box") && !para) throw err(open, "only boxes and paras can have children");
             while (true) {
                 skipBlank();
                 Tok t = peek();
                 if (t.type() == T.CLOSE) { p++; break; }
                 if (t.type() == T.EOF) throw err(open, "unclosed '{'");
-                if (t.type() != T.WORD || !Set.of("box", "text", "line", "image").contains(t.text()))
-                    throw err(t, "expected a node (box, text, line, image) or '}'");
+                if (para && !(t.type() == T.WORD && t.text().equals("text")))
+                    throw err(t, "a para holds only text nodes; expected 'text' or '}'");
+                if (t.type() != T.WORD || !Set.of("box", "para", "text", "line", "image").contains(t.text()))
+                    throw err(t, "expected a node (box, para, text, line, image) or '}'");
                 r.children.add(node());
             }
         }
@@ -355,6 +364,20 @@ public final class VDocParser {
                 List<Node> kids = new ArrayList<>();
                 for (Raw c : r.children) kids.add(build(c, data));
                 yield new Node.Box(r.id, r.bounds, anchor, hidden, fill, stroke, strokeWidth, radius, alt, kids);
+            }
+            case "para" -> {
+                Node.Para.Align align = null;
+                Tok al = a.take("align");
+                if (al != null) {
+                    try {
+                        align = Node.Para.Align.parse(value(al));
+                    } catch (IllegalArgumentException e) {
+                        throw err(al, "expected align=left|center|right|justify");
+                    }
+                }
+                List<Node> kids = new ArrayList<>();
+                for (Raw c : r.children) kids.add(build(c, data));
+                yield new Node.Para(r.id, r.bounds, anchor, hidden, align, kids);
             }
             case "text" -> new Node.Text(r.id, r.bounds, anchor, hidden, r.string,
                 a.integer("size"), a.flag("bold"), a.color("color"), a.alt(Set.of("alt.color")));

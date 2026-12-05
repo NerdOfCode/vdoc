@@ -18,3 +18,13 @@ application {
         "-Dcom.sun.webkit.useHTTP2Loader=false",
     )
 }
+
+// AGPL: the license travels with every binary; the README covers requirements and pitfalls
+distributions {
+    main {
+        contents {
+            from(rootProject.file("LICENSE"))
+            from(rootProject.file("README.md"))
+        }
+    }
+}

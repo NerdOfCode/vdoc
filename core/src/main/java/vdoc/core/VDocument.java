@@ -80,6 +80,7 @@ public record VDocument(String format, Source source, String background,
         for (Node n : idx.values()) {
             switch (n) {
                 case Node.Box b -> { color(b.fill()); color(b.stroke()); }
+                case Node.Para p -> { }
                 case Node.Text t -> color(t.color());
                 case Node.Line l -> color(l.color());
                 case Node.Image i -> { }
@@ -87,7 +88,7 @@ public record VDocument(String format, Source source, String background,
         }
         for (Interaction in : interactions) {
             if (!idx.containsKey(in.on())) throw new IllegalStateException("interaction on unknown node: " + in.on());
-            if (!idx.containsKey(in.resolvedTarget()))
+            if (!in.isLink() && !idx.containsKey(in.resolvedTarget()))
                 throw new IllegalStateException("interaction targets unknown node: " + in.resolvedTarget());
         }
         return this;

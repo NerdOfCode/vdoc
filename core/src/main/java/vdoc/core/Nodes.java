@@ -11,6 +11,7 @@ public final class Nodes {
     public static Node withAnchor(Node n, Anchor a) {
         return switch (n) {
             case Node.Box b -> new Node.Box(b.id(), b.bounds(), a, b.hidden(), b.fill(), b.stroke(), b.strokeWidth(), b.radius(), b.alt(), b.children());
+            case Node.Para p -> new Node.Para(p.id(), p.bounds(), a, p.hidden(), p.align(), p.children());
             case Node.Text t -> new Node.Text(t.id(), t.bounds(), a, t.hidden(), t.text(), t.size(), t.bold(), t.color(), t.alt());
             case Node.Line l -> new Node.Line(l.id(), l.bounds(), a, l.hidden(), l.color());
             case Node.Image i -> new Node.Image(i.id(), i.bounds(), a, i.hidden(), i.data());
@@ -30,6 +31,11 @@ public final class Nodes {
                 for (Node c : b.children()) kids.add(mapColors(c, f));
                 Style alt = b.alt() == null ? null : new Style(g.apply(b.alt().fill()), g.apply(b.alt().stroke()), g.apply(b.alt().color()));
                 yield new Node.Box(b.id(), b.bounds(), b.anchor(), b.hidden(), g.apply(b.fill()), g.apply(b.stroke()), b.strokeWidth(), b.radius(), alt, kids);
+            }
+            case Node.Para p -> {
+                List<Node> kids = new ArrayList<>();
+                for (Node c : p.children()) kids.add(mapColors(c, f));
+                yield new Node.Para(p.id(), p.bounds(), p.anchor(), p.hidden(), p.align(), kids);
             }
             case Node.Text t -> new Node.Text(t.id(), t.bounds(), t.anchor(), t.hidden(), t.text(), t.size(), t.bold(), g.apply(t.color()),
                 t.alt() == null ? null : new Style(null, null, g.apply(t.alt().color())));

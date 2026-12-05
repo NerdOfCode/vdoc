@@ -1,16 +1,13 @@
 package vdoc.html;
 
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.net.URI;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
@@ -30,9 +27,10 @@ import javafx.scene.web.WebEngine;
 import javafx.scene.web.WebView;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
-import javax.imageio.ImageIO;
 import vdoc.core.Anchors;
 import vdoc.core.Bounds;
+import vdoc.core.ImageData;
+import vdoc.core.Interaction;
 import vdoc.core.Log;
 import vdoc.core.Node;
 import vdoc.core.Palette;
@@ -188,7 +186,9 @@ public final class HtmlConverter {
                 }
             }
 
-            VDocument doc = build(items, w, h, (String) data.get("bg"), sha, reference, bare);
+            // links into a local site are kept as written; the loopback URL means nothing afterwards
+            String localOrigin = remote ? null : URI.create(url).resolve("/").toString();
+            VDocument doc = build(items, w, h, (String) data.get("bg"), sha, reference, bare, localOrigin);
             return new Result(doc, scaleDown(reference, w, h), blocked.get(), settled, truncated);
         } finally {
             FxRuntime.call(() -> { page.close(); return null; });
@@ -379,7 +379,7 @@ public final class HtmlConverter {
     }
 
     private VDocument build(List<Map<String, Object>> raw, int w, int h, String bg, String sha,
-                            BufferedImage reference, BufferedImage bare) {
+                            BufferedImage reference, BufferedImage bare, String localOrigin) {
         Item root = new Item(Map.of("k", "box"), -1);
         List<Item> all = new ArrayList<>();
         for (int i = 0; i < raw.size(); i++) all.add(new Item(raw.get(i), i));
@@ -387,16 +387,16 @@ public final class HtmlConverter {
             int p = num(it.raw.get("p"));
             (p < 0 ? root : all.get(p)).children.add(it);
         }
-        int[] next = {1};
+        Builder b = new Builder(new Bounds(0, 0, w, h), reference, bare, localOrigin);
         List<Node> kids = new ArrayList<>();
-        Bounds page = new Bounds(0, 0, w, h);
         for (Item c : paintOrder(root.children)) {
-            Node n = toNode(c, next, page, reference, bare);
+            Node n = b.toNode(c, null);
             if (n != null) kids.add(n);
         }
-        Node.Box rootBox = new Node.Box("n0", page, null, false, bg, null, 0, 0, null, kids);
+        Node.Box rootBox = new Node.Box("n0", b.page, null, false, bg, null, 0, 0, null, kids);
+        if (!b.links.isEmpty()) Log.debug("convert", "%d links", b.links.size());
         VDocument doc = new VDocument(VDocument.FORMAT, new VDocument.Source(w, h, sha), bg, new TreeMap<>(),
-            Anchors.infer(rootBox), List.of());
+            Anchors.infer(rootBox), b.links);
         return Palette.compact(doc);
     }
 
@@ -424,33 +424,74 @@ public final class HtmlConverter {
         return out;
     }
 
-    private Node toNode(Item it, int[] next, Bounds page, BufferedImage reference, BufferedImage bare) {
-        Bounds b = clip(bounds(it), page);
-        if (b == null) return null;
-        String id = "n" + next[0]++;
-        return switch (it.kind()) {
-            case "box" -> {
-                List<Node> kids = new ArrayList<>();
-                for (Item c : paintOrder(it.children)) {
-                    Node n = toNode(c, next, page, reference, bare);
-                    if (n != null) kids.add(n);
+    /** Turns items into nodes, numbering them and collecting their links. */
+    private final class Builder {
+        final Bounds page;
+        final BufferedImage reference, bare;
+        final String localOrigin;
+        final List<Interaction> links = new ArrayList<>();
+        private int next = 1;
+
+        Builder(Bounds page, BufferedImage reference, BufferedImage bare, String localOrigin) {
+            this.page = page;
+            this.reference = reference;
+            this.bare = bare;
+            this.localOrigin = localOrigin;
+        }
+
+        /**
+         * @param parentLink the link of the enclosing node; a node only gets its own {@code open} when its
+         *     link differs, since a click inside a linked node reaches it anyway
+         */
+        Node toNode(Item it, String parentLink) {
+            Bounds b = clip(bounds(it), page);
+            if (b == null) return null;
+            String id = "n" + next++;
+            String link = link(it);
+            int at = links.size(); // a parent's link reads before its children's
+            Node node = switch (it.kind()) {
+                case "box" -> {
+                    List<Node> kids = new ArrayList<>();
+                    for (Item c : paintOrder(it.children)) {
+                        Node n = toNode(c, link);
+                        if (n != null) kids.add(n);
+                    }
+                    String stroke = (String) it.raw.get("stroke");
+                    yield new Node.Box(id, b, null, false, (String) it.raw.get("fill"), stroke,
+                        stroke == null ? 0 : num(it.raw.get("sw")), num(it.raw.get("rad")), null, kids);
                 }
-                String stroke = (String) it.raw.get("stroke");
-                yield new Node.Box(id, b, null, false, (String) it.raw.get("fill"), stroke,
-                    stroke == null ? 0 : num(it.raw.get("sw")), num(it.raw.get("rad")), null, kids);
-            }
-            case "text" -> new Node.Text(id, b, null, false, (String) it.raw.get("t"), num(it.raw.get("size")),
-                Boolean.TRUE.equals(it.raw.get("bold")), (String) it.raw.get("color"), null);
-            case "line" -> new Node.Line(id, b, null, false, (String) it.raw.get("color"));
-            case "raster" -> {
-                BufferedImage src = "bare".equals(it.raw.get("src")) && bare != null ? bare : reference;
-                String data = crop(src, b, opt.imageScale());
-                Log.debug("convert", "raster crop %s from %s snapshot: %d bytes", b,
-                    src == bare ? "text-free" : "reference", data == null ? 0 : data.length());
-                yield data == null ? null : new Node.Image(id, b, null, false, data);
-            }
-            default -> throw new IllegalStateException("unknown item kind " + it.kind());
-        };
+                case "para" -> {
+                    List<Node> kids = new ArrayList<>();
+                    for (Item c : paintOrder(it.children)) {
+                        Node n = toNode(c, link);
+                        if (n != null) kids.add(n);
+                    }
+                    yield kids.isEmpty() ? null : new Node.Para(id, b, null, false,
+                        Node.Para.Align.parse((String) it.raw.get("al")), kids);
+                }
+                case "text" -> new Node.Text(id, b, null, false, (String) it.raw.get("t"), num(it.raw.get("size")),
+                    Boolean.TRUE.equals(it.raw.get("bold")), (String) it.raw.get("color"), null);
+                case "line" -> new Node.Line(id, b, null, false, (String) it.raw.get("color"));
+                case "raster" -> {
+                    BufferedImage src = "bare".equals(it.raw.get("src")) && bare != null ? bare : reference;
+                    String data = crop(src, b, opt.imageScale());
+                    Log.debug("convert", "raster crop %s from %s snapshot: %s, %d bytes of base64", b,
+                        src == bare ? "text-free" : "reference", data == null ? "-" : ImageData.format(data), data == null ? 0 : data.length());
+                    yield data == null ? null : new Node.Image(id, b, null, false, data);
+                }
+                default -> throw new IllegalStateException("unknown item kind " + it.kind());
+            };
+            // only nodes that made it onto the page can carry a link
+            if (node != null && link != null && !link.equals(parentLink)) links.add(at, Interaction.link(id, link));
+            return node;
+        }
+
+        /** The URL to store for an item's link, or null: placeholders and script links are dropped. */
+        private String link(Item it) {
+            if (!(it.raw.get("href") instanceof String href) || !(it.raw.get("raw") instanceof String raw)) return null;
+            if (raw.isEmpty() || raw.equals("#") || raw.toLowerCase(java.util.Locale.ROOT).startsWith("javascript:")) return null;
+            return localOrigin != null && href.startsWith(localOrigin) ? raw : href;
+        }
     }
 
     /**
@@ -486,12 +527,7 @@ public final class HtmlConverter {
         if (w <= 0 || h <= 0) return null;
         BufferedImage sub = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         sub.setRGB(0, 0, w, h, src.getRGB(x, y, w, h, null, 0, w), 0, w);
-        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            ImageIO.write(sub, "png", out);
-            return Base64.getEncoder().encodeToString(out.toByteArray());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return ImageData.encode(sub);
     }
 
     private static BufferedImage scaleDown(BufferedImage img, int w, int h) {

@@ -14,7 +14,8 @@ subprojects {
     apply(plugin = "java-library")
 
     group = "vdoc"
-    version = "0.1.0"
+    // release builds pass -PreleaseVersion=X.Y.Z, taken from the vX.Y.Z tag (.github/workflows/release.yml)
+    version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0-dev")
 
     repositories { mavenCentral() }
 

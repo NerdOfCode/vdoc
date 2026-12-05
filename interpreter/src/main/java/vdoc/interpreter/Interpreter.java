@@ -1,15 +1,12 @@
 package vdoc.interpreter;
 
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
@@ -21,6 +18,8 @@ import org.opencv.core.Mat;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 import vdoc.core.Anchors;
+import vdoc.core.ImageData;
+import vdoc.core.Paragraphs;
 import vdoc.core.Bounds;
 import vdoc.core.Log;
 import vdoc.core.Node;
@@ -322,7 +321,7 @@ public final class Interpreter {
                 continue;
             }
             Draft d = new Draft(Draft.Kind.IMAGE, b, seq[0]++);
-            d.imageData = png(src.crop(b));
+            d.imageData = ImageData.encode(src.crop(b));
             out.add(d);
         }
         for (Mat x : List.of(m, open, grown, lbl, stats, centroids)) x.release();
@@ -424,6 +423,30 @@ public final class Interpreter {
             .thenComparingLong(c -> -c.bounds.area())
             .thenComparingInt(c -> c.seq));
         keepTextOnTop(d.children);
+        groupParagraphs(d.children);
+    }
+
+    /**
+     * Wraps text lines that read as one paragraph in a {@link Draft.Kind#PARA}, which takes the place of
+     * its first line. Columns may interleave in reading order, so the lines need not be adjacent.
+     */
+    private static void groupParagraphs(List<Draft> kids) {
+        List<Draft> texts = kids.stream().filter(k -> k.kind == Draft.Kind.TEXT).toList();
+        List<Node.Text> lines = texts.stream()
+            .map(t -> new Node.Text(null, t.bounds, null, false, t.text, t.size, t.bold, null, null)).toList();
+        for (Paragraphs.Found f : Paragraphs.findInColumns(lines)) {
+            List<Draft> members = f.lines().stream().map(texts::get).toList();
+            Bounds u = members.getFirst().bounds;
+            for (Draft m : members) u = u.union(m.bounds);
+            Draft para = new Draft(Draft.Kind.PARA, u, members.getFirst().seq);
+            para.align = f.align();
+            para.children.addAll(members);
+            int at = kids.indexOf(members.getFirst());
+            kids.set(at, para);
+            kids.removeAll(members.subList(1, members.size()));
+            Log.debug("capture", "paragraph of %d lines at %s, %s: \"%s\"", members.size(), u,
+                f.align().encode(), Log.clip(members.getFirst().text, 30));
+        }
     }
 
     /** Moves a text after any later sibling that overlaps it, so no shape is painted over the text. */
@@ -464,6 +487,11 @@ public final class Interpreter {
                 yield new Node.Box(id, d.bounds, null, false, hex(d.fill), hex(d.stroke),
                     d.stroke == null ? 0 : d.strokeWidth, d.radius, null, ch);
             }
+            case PARA -> {
+                List<Node> ch = new ArrayList<>();
+                for (Draft c : d.children) ch.add(toNode(c, next));
+                yield new Node.Para(id, d.bounds, null, false, d.align, ch);
+            }
             case TEXT -> new Node.Text(id, d.bounds, null, false, d.text, d.size, d.bold, Rgb.hex(d.color), null);
             case LINE -> new Node.Line(id, d.bounds, null, false, Rgb.hex(d.color));
             case IMAGE -> new Node.Image(id, d.bounds, null, false, d.imageData);
@@ -471,15 +499,6 @@ public final class Interpreter {
     }
 
     private static String hex(Integer rgb) { return rgb == null ? null : Rgb.hex(rgb); }
-
-    private static String png(BufferedImage img) {
-        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            ImageIO.write(img, "png", out);
-            return Base64.getEncoder().encodeToString(out.toByteArray());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
 
     static String sha256(byte[] bytes) {
         try {

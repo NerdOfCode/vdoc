@@ -67,6 +67,18 @@ class HtmlConverterTest {
           <script>fetch('https://example.org/track').catch(() => {});</script>
         </body></html>""";
 
+    static final String LINKS = """
+        <!doctype html><html><head><meta charset="utf-8"><style>
+          body { margin:24px; font-family: Helvetica, sans-serif; font-size:16px; width:420px }
+          .card { display:block; background:#EEF2FF; border-radius:8px; padding:12px; margin-top:16px }
+        </style></head><body>
+          <p>Read the <a href="docs/intro.html">introduction to the format</a>, then see what the
+             <a href="https://example.com/spec?v=1&amp;x=2">full specification</a> says about how very
+             long links like <a href="guide.html">this one, which goes on and on until it wraps</a> work.</p>
+          <p><a href="#">Placeholder</a> and <a href="javascript:void(0)">script</a> links are dropped.</p>
+          <a class="card" href="/cards/1"><b>Linked card</b><br>Its text sits inside the link.</a>
+        </body></html>""";
+
     static HtmlConverter converter;
 
     @BeforeAll
@@ -75,6 +87,7 @@ class HtmlConverterTest {
         Files.writeString(site.resolve("static.html"), STATIC);
         Files.writeString(site.resolve("spa.html"), SPA);
         Files.writeString(site.resolve("offline.html"), OFFLINE);
+        Files.writeString(site.resolve("links.html"), LINKS);
         Files.createDirectories(site.resolve("api"));
         Files.writeString(site.resolve("api/items.json"), "[\"Alpha item\", \"Beta item\"]");
         BufferedImage dot = new BufferedImage(20, 20, BufferedImage.TYPE_INT_RGB);
@@ -110,6 +123,38 @@ class HtmlConverterTest {
         List<String> rtl = t.stream().filter(x -> x.contains("ال")).toList();
         assertTrue(rtl.size() >= 2 && rtl.size() <= 3, "a few lines, not one node per word: " + rtl);
         assertEquals("هذا النطاق مخصص للاستخدام في أمثلة التوثيق دون الحاجة إلى إذن مسبق.", String.join(" ", rtl));
+    }
+
+    @Test
+    void wrappedBlocksBecomeParagraphs() throws Exception {
+        VDocument doc = converter.convert(site.resolve("static.html")).document();
+        List<Node.Para> paras = nodes(doc).stream().filter(Node.Para.class::isInstance).map(Node.Para.class::cast).toList();
+        assertEquals(1, paras.size(), "only the wrapped paragraph; not the one-line heading or the right-to-left text: " + paras);
+        Node.Para p = paras.getFirst();
+        assertTrue(p.runs().size() >= 2);
+        assertEquals("This paragraph is long enough that it has to wrap onto more than one line in the card.",
+            String.join(" ", p.runs().stream().map(Node.Text::text).toList()));
+        assertEquals(Node.Para.Align.LEFT, p.align());
+        assertEquals(300, p.bounds().w(), "as wide as the block's content box");
+    }
+
+    @Test
+    void hyperlinksBecomeOpenInteractions() throws Exception {
+        VDocument doc = converter.convert(site.resolve("links.html")).document();
+        var idx = doc.index();
+        java.util.Map<String, List<String>> textsByUrl = new java.util.LinkedHashMap<>();
+        for (var in : doc.interactions()) {
+            assertTrue(in.isLink(), in.toString());
+            String text = idx.get(in.on()) instanceof Node.Text t ? t.text() : idx.get(in.on()).getClass().getSimpleName();
+            textsByUrl.computeIfAbsent(in.target(), k -> new java.util.ArrayList<>()).add(text);
+        }
+        assertEquals(List.of("docs/intro.html", "https://example.com/spec?v=1&x=2", "guide.html", "/cards/1"),
+            List.copyOf(textsByUrl.keySet()), "local links as written, external ones absolute, placeholders dropped");
+        assertEquals("introduction to the format", String.join(" ", textsByUrl.get("docs/intro.html")));
+        assertTrue(textsByUrl.get("guide.html").size() >= 2, "a link that wraps is linked on every line");
+        assertEquals("this one, which goes on and on until it wraps", String.join(" ", textsByUrl.get("guide.html")));
+        assertEquals(List.of("Box"), textsByUrl.get("/cards/1"), "a linked card is one link on its box, not one per child");
+        assertEquals(doc, vdoc.core.VDocCodec.parse(vdoc.core.VDocCodec.format(doc)));
     }
 
     @Test

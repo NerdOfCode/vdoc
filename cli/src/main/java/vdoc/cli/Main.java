@@ -52,7 +52,8 @@ public final class Main {
           view <page.vdoc>                          open the interactive viewer at on-screen size
               --font <family>     font family (default: System)
           render <page.vdoc> -o <output.png>        render to an image, in image pixels
-              --width <px> --height <px>   viewport size (default: source size)
+              --width <px> --height <px>   viewport size (default: source size; with only
+                                  --width, the height fits the rewrapped content)
               --font <family>
           validate <page.vdoc> <original.png>       compare a reconstruction to its source
               --min-ssim <0..1>   fail below this score (default: 0.85)
@@ -203,10 +204,11 @@ public final class Main {
     }
 
     static String summary(VDocument doc) {
-        int boxes = 0, texts = 0, lines = 0, images = 0;
+        int boxes = 0, paras = 0, texts = 0, lines = 0, images = 0;
         for (Node n : doc.index().values()) {
             switch (n) {
                 case Node.Box b -> boxes++;
+                case Node.Para p -> paras++;
                 case Node.Text t -> texts++;
                 case Node.Line l -> lines++;
                 case Node.Image i -> images++;
@@ -216,7 +218,7 @@ public final class Main {
         String size = scale == 1 ? doc.source().width() + "x" + doc.source().height()
             : String.format(Locale.ROOT, "%dx%d @%sx", doc.source().width(), doc.source().height(),
                 scale == Math.rint(scale) ? String.valueOf((int) scale) : String.valueOf(scale));
-        return String.format(Locale.ROOT, "%s: %d boxes, %d text, %d lines, %d images", size, boxes, texts, lines, images);
+        return String.format(Locale.ROOT, "%s: %d boxes, %d paragraphs, %d text, %d lines, %d images", size, boxes, paras, texts, lines, images);
     }
 
     private static int view(Args a) throws IOException, InterruptedException {
@@ -232,9 +234,12 @@ public final class Main {
         Path dest = Path.of(a.require("--output"));
         int reqW = a.intOr("--width", -1), reqH = a.intOr("--height", -1); // validate before any I/O
         VDocument doc = VDocCodec.read(src);
-        int w = reqW > 0 ? reqW : doc.source().width(), h = reqH > 0 ? reqH : doc.source().height();
-        PngRenderer.write(PngRenderer.render(doc, w, h, font(a)), dest);
-        out.printf(Locale.ROOT, "rendered %dx%d -> %s%n", w, h, dest);
+        int w = reqW > 0 ? reqW : doc.source().width();
+        // at another width paragraphs rewrap, so the height follows the content unless it was given
+        int h = reqH > 0 ? reqH : reqW > 0 ? 0 : doc.source().height();
+        BufferedImage img = PngRenderer.render(doc, w, h, font(a));
+        PngRenderer.write(img, dest);
+        out.printf(Locale.ROOT, "rendered %dx%d -> %s%n", img.getWidth(), img.getHeight(), dest);
         return 0;
     }
 

@@ -23,7 +23,8 @@ public final class TextSelection {
 
     private static final Color HIGHLIGHT = Color.rgb(66, 133, 244, 0.35);
 
-    private final Map<String, Entry> entries = new LinkedHashMap<>();
+    /** Selectable texts per document node, in document order; a paragraph's rewrapped lines are swapped in. */
+    private final Map<String, List<Entry>> entries = new LinkedHashMap<>();
     private Entry active;
     private boolean all;
 
@@ -62,10 +63,30 @@ public final class TextSelection {
     }
 
     void register(String id, Text text, Group group) {
+        entries.computeIfAbsent(id, k -> new ArrayList<>()).add(entry(text, group));
+    }
+
+    /** Holds a node's place in document order before it has any text (a paragraph, ahead of its lines). */
+    void reserve(String id) {
+        entries.putIfAbsent(id, new ArrayList<>());
+    }
+
+    /** Replaces the texts registered under {@code id}; each must already be a child of {@code group}. */
+    void replace(String id, List<Text> texts, Group group) {
+        List<Entry> old = entries.computeIfAbsent(id, k -> new ArrayList<>());
+        for (Entry e : old) {
+            if (e == active) active = null;
+            if (e.highlight.getParent() instanceof Group g) g.getChildren().remove(e.highlight);
+        }
+        old.clear();
+        for (Text t : texts) old.add(entry(t, group));
+        if (all) selectAll();
+    }
+
+    private Entry entry(Text text, Group group) {
         Entry e = new Entry(text);
-        entries.put(id, e);
         group.getChildren().add(group.getChildren().indexOf(text), e.highlight);
-        text.setCursor(Cursor.TEXT);
+        if (text.getCursor() == null) text.setCursor(Cursor.TEXT); // links keep their hand
         text.xProperty().addListener((o, a, b) -> e.refresh());
         text.yProperty().addListener((o, a, b) -> e.refresh());
         text.setOnMousePressed(ev -> {
@@ -83,6 +104,11 @@ public final class TextSelection {
             e.caret = index(text, ev);
             e.refresh();
         });
+        return e;
+    }
+
+    private Iterable<Entry> all() {
+        return entries.values().stream().flatMap(List::stream).toList();
     }
 
     private static int index(Text text, MouseEvent ev) {
@@ -92,7 +118,7 @@ public final class TextSelection {
     public void selectAll() {
         clear();
         all = true;
-        for (Entry e : entries.values()) {
+        for (Entry e : all()) {
             e.anchor = 0;
             e.caret = e.text.getText().length();
             e.refresh();
@@ -102,7 +128,7 @@ public final class TextSelection {
     public void clear() {
         all = false;
         active = null;
-        for (Entry e : entries.values()) {
+        for (Entry e : all()) {
             e.anchor = e.caret = 0;
             e.refresh();
         }
@@ -112,7 +138,7 @@ public final class TextSelection {
     public String selectedText() {
         if (all) {
             List<String> lines = new ArrayList<>();
-            for (Entry e : entries.values()) if (e.text.isVisible() && visibleChain(e.text)) lines.add(e.text.getText());
+            for (Entry e : all()) if (e.text.isVisible() && visibleChain(e.text)) lines.add(e.text.getText());
             return String.join("\n", lines);
         }
         return active == null ? "" : active.selected();
@@ -121,7 +147,7 @@ public final class TextSelection {
     /** Selects part of one line programmatically (used by tests). */
     public void select(String id, int from, int to) {
         clear();
-        active = entries.get(id);
+        active = entries.get(id).getFirst();
         active.anchor = from;
         active.caret = to;
         active.refresh();

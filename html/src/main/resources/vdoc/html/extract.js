@@ -1,6 +1,9 @@
 // Walks the laid-out DOM and returns JSON describing what is painted, in page (CSS px) coordinates:
-// { w, h, bg, items: [ {k:'box'|'text'|'line'|'raster', p: parentIndex, r: [x,y,w,h], z, ...} ] }.
+// { w, h, bg, items: [ {k:'box'|'para'|'text'|'line'|'raster', p: parentIndex, r: [x,y,w,h], z, ...} ] }.
 // Text rectangles are ink bounds (baseline-relative glyph extents), matching screenshot captures.
+// A block whose inline content is only text, laid out on two or more lines, becomes a 'para' holding
+// those text items, so the lines can rewrap when the document is shown at another width.
+// Items painted inside <a href> carry href (resolved) and raw (as written).
 (() => {
   const W = document.documentElement.clientWidth || window.innerWidth;
   const H = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0, window.innerHeight);
@@ -98,8 +101,11 @@
     return hex(over(c, op, under));
   }
 
-  /** Emits one item per painted line, given line fragments {text, rect:[x,y,w,h] content box}. */
-  function emitLines(lines, cs, parent, clip, op, under, z) {
+  /**
+   * Emits one item per painted line, given line fragments {text, rect:[x,y,w,h] content box}. With a
+   * paragraph context, the items are recorded as that segment's lines.
+   */
+  function emitLines(lines, cs, parent, clip, op, under, z, pc) {
     ctx.font = font(cs);
     const size = Math.round(parseFloat(cs.fontSize));
     const bold = (parseInt(cs.fontWeight, 10) || 400) >= 600;
@@ -119,6 +125,7 @@
       const ink = clipTo([r[0], top, r[2], Math.max(1, bottom - top)], clip);
       if (!ink) continue;
       items.push({ k: 'text', p: parent, r: ink, z, t: text, size, bold, color: col, cr: r });
+      if (pc) segment(pc).lines.push(items.length - 1);
     }
   }
 
@@ -201,6 +208,67 @@
     return { lines: out, cs: pcs };
   }
 
+  // ---------------------------------------------------------------- paragraphs
+
+  // Each block element is a paragraph context; a block child splits it into segments, since the text
+  // before and after it are separate paragraphs. A segment can only rewrap if its inline content is
+  // nothing but text: an inline box, image, icon or form field "spoils" it.
+  const paras = new Map(); // key -> { ok, pc, lines: [item indexes] }
+  let ctxSeq = 0;
+  const newCtx = (el, cs) => ({ id: ctxSeq++, seg: 0, el, cs });
+  function segment(pc) {
+    const key = pc.id + ':' + pc.seg;
+    let p = paras.get(key);
+    if (!p) {
+      const rtl = pc.cs.direction === 'rtl' || !/^horizontal/.test(pc.cs.writingMode || 'horizontal-tb');
+      const wraps = !/^(pre|nowrap)$/.test(pc.cs.whiteSpace);
+      p = { ok: !rtl && wraps, pc, lines: [] };
+      paras.set(key, p);
+    }
+    return p;
+  }
+  const spoil = pc => { if (pc) segment(pc).ok = false; };
+
+  function alignOf(cs) {
+    switch (cs.textAlign) {
+      case 'center': case '-webkit-center': return 'center';
+      case 'right': case 'end': case '-webkit-right': return 'right';
+      case 'justify': return 'justify';
+      default: return 'left';
+    }
+  }
+
+  /** Wraps each qualifying segment's text items in a para item. */
+  function makeParas() {
+    for (const p of paras.values()) {
+      if (!p.ok || p.lines.length < 2) continue;
+      const lines = p.lines.map(i => items[i]);
+      const parent = lines[0].p;
+      if (lines.some(l => l.p !== parent)) continue;
+      // at least two rows of text; compare line boxes, since ink tops vary ("." sits at the baseline)
+      let rows = 1;
+      for (let i = 1; i < lines.length; i++) {
+        const a = lines[i - 1].cr, b = lines[i].cr;
+        if (b[1] >= a[1] + a[3] * 0.5) rows++;
+      }
+      if (rows < 2) continue;
+      const el = p.pc.el, cs = p.pc.cs, r = el.getBoundingClientRect();
+      const left = r.left + sx + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      const right = r.right + sx - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+      let x0 = left, x1 = right, y0 = Infinity, y1 = -Infinity;
+      for (const l of lines) {
+        x0 = Math.min(x0, l.r[0]); x1 = Math.max(x1, l.r[0] + l.r[2]);
+        y0 = Math.min(y0, l.r[1]); y1 = Math.max(y1, l.r[1] + l.r[3]);
+      }
+      const index = items.length;
+      const para = { k: 'para', p: parent, r: [x0, y0, x1 - x0, y1 - y0], z: lines[0].z, al: alignOf(cs), ord: p.lines[0] - 0.25 };
+      // a paragraph that is all one link (inside a linked card, say) carries the link itself
+      if (lines[0].href !== undefined && lines.every(l => l.href === lines[0].href)) { para.href = lines[0].href; para.raw = lines[0].raw; }
+      items.push(para);
+      for (const l of lines) l.p = index;
+    }
+  }
+
   // ---------------------------------------------------------------- walk
 
   function isIcon(el, cs) {
@@ -226,11 +294,35 @@
     return Math.min(rmax, Math.min(w, h) / 2);
   }
 
-  function walk(el, parent, clip, op, under, zin) {
+  /**
+   * Walks an element; everything painted inside a link is tagged with it: href is the resolved URL
+   * and raw the attribute as written (an inner link wins over an outer one).
+   */
+  function walk(el, parent, clip, op, under, zin, pctx) {
+    const from = items.length;
+    walkElement(el, parent, clip, op, under, zin, pctx);
+    if ((el.tagName === 'A' || el.tagName === 'a') && el.hasAttribute('href')) {
+      const raw = el.getAttribute('href').trim();
+      for (let i = from; i < items.length; i++) {
+        if (items[i].href === undefined) { items[i].href = el.href; items[i].raw = raw; }
+      }
+    }
+  }
+
+  function walkElement(el, parent, clip, op, under, zin, pctx) {
     const tag = el.tagName.toUpperCase();
     if (SKIP.has(tag)) return;
     const cs = getComputedStyle(el);
     if (cs.display === 'none') return;
+    // inline content stays in the surrounding paragraph; anything else starts its own
+    const inline = cs.display === 'inline' || cs.display === 'contents';
+    const pc = inline ? pctx : newCtx(el, cs);
+    // a block child ends the paragraph before it; out-of-flow children don't affect it, and text that
+    // wraps around a float or an inline-block can't be rewrapped as plain lines
+    const outOfFlow = cs.position === 'absolute' || cs.position === 'fixed';
+    const splits = !inline && pctx && !outOfFlow && !cs.display.startsWith('inline') && cs.float === 'none';
+    if (!inline && pctx && !outOfFlow && !splits) spoil(pctx);
+    if (splits) pctx.seg++;
     const o = op * (parseFloat(cs.opacity) || (cs.opacity === '0' ? 0 : 1));
     if (o < 0.02) return;
     const visible = cs.visibility === 'visible';
@@ -259,6 +351,7 @@
         if (uniform) { box.stroke = sides[0].c; box.sw = Math.max(1, Math.round(sides[0].w)); }
         items.push(box);
         me = items.length - 1;
+        if (inline) spoil(pctx);
         if (fill) below = fill;
         if (anyBorder && !uniform) {
           const [t, rt, b, l] = sides;
@@ -280,6 +373,7 @@
       if (tag === 'IMG' && el.complete && el.naturalWidth === 0) return;
       // a select's label is emitted as text below, so crop it from the text-free snapshot
       if (visible && c) items.push({ k: 'raster', p: me, r: c, z, src: tag === 'SELECT' ? 'bare' : 'ref' });
+      spoil(pctx);
       if (tag === 'SELECT' && visible && el.selectedOptions && el.selectedOptions[0]) {
         // keep the chosen option as real text too; it is the content that matters
         const f = { lines: [], cs };
@@ -297,9 +391,11 @@
     }
     if (visible && c && isIcon(el, cs)) {
       items.push({ k: 'raster', p: me, r: c, z, src: 'ref' });
+      spoil(pctx);
       return;
     }
     if ((tag === 'INPUT' && (TEXT_INPUTS.has(el.type) || BUTTON_INPUTS.has(el.type))) || tag === 'TEXTAREA') {
+      spoil(pctx);
       if (visible && c) {
         const f = fieldText(el, cs);
         if (f) emitLines(f.lines, f.cs, me, c, o, below, z);
@@ -311,11 +407,12 @@
     const firstChild = items.length;
     for (const n of el.childNodes) {
       if (n.nodeType === Node.TEXT_NODE) {
-        if (visible) emitLines(textNodeLines(n, cs), cs, me, childClip, o, below, z);
+        if (visible) emitLines(textNodeLines(n, cs), cs, me, childClip, o, below, z, pc);
       } else if (n.nodeType === Node.ELEMENT_NODE) {
-        walk(n, me, childClip, o, below, z);
+        walk(n, me, childClip, o, below, z, pc);
       }
     }
+    if (splits) pctx.seg++;
     if (visible && cs.display === 'list-item') listMarker(el, cs, firstChild, me, clip, o, below, z);
   }
 
@@ -355,7 +452,8 @@
   const htmlBg = color(rootCs.backgroundColor), bodyBg = bodyCs && color(bodyCs.backgroundColor);
   const white = { r: 255, g: 255, b: 255, a: 1 };
   const page = htmlBg && htmlBg.a > 0 ? over(htmlBg, 1, white) : bodyBg && bodyBg.a > 0 ? over(bodyBg, 1, white) : white;
-  walk(document.documentElement, -1, [0, 0, W, H], 1, page, 0);
+  walk(document.documentElement, -1, [0, 0, W, H], 1, page, 0, null);
+  makeParas();
   for (const i of items) delete i.cr;
   return JSON.stringify({ w: W, h: H, bg: hex(page), items });
 })()

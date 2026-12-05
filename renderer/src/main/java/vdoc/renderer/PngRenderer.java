@@ -16,10 +16,19 @@ import vdoc.core.VDocument;
 public final class PngRenderer {
     private PngRenderer() {}
 
-    public static BufferedImage render(VDocument doc, int width, int height, String fontFamily) {
-        vdoc.core.Log.debug("render", "%dx%d, %d nodes, font %s", width, height, doc.index().size(), fontFamily);
+    /**
+     * Renders at {@code width} by {@code height}; a {@code height} of 0 or less fits the content, which
+     * differs from the source height when paragraphs rewrap at a new width.
+     */
+    public static BufferedImage render(VDocument doc, int width, int fitHeight, String fontFamily) {
         return FxRuntime.call(() -> {
             FxScene s = new FxScene(doc, false, fontFamily);
+            int height = fitHeight;
+            if (height <= 0) {
+                s.layout(width, doc.source().height());
+                height = Math.max(1, s.contentHeight());
+            }
+            vdoc.core.Log.debug("render", "%dx%d, %d nodes, font %s", width, height, doc.index().size(), fontFamily);
             s.layout(width, height);
             new Scene(s.canvas(), width, height); // gives the canvas a scene for CSS and layout
             SnapshotParameters p = new SnapshotParameters();

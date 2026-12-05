@@ -103,4 +103,82 @@ class RendererTest {
             return null;
         });
     }
+
+    /** A 300x60 page holding one two-line paragraph and nothing below it. */
+    static VDocument paragraph() {
+        var l1 = new Node.Text("l1", new Bounds(20, 10, 250, 12), null, false, "The quick brown fox jumps over", 16, false, "#202124", null);
+        var l2 = new Node.Text("l2", new Bounds(20, 32, 95, 12), null, false, "the lazy dog", 16, false, "c0", null);
+        var para = new Node.Para("p", new Bounds(20, 10, 260, 34), Anchor.parse("stretch top"), false, null, List.of(l1, l2));
+        var root = new Node.Box("root", new Bounds(0, 0, 300, 60), Anchor.parse("stretch stretch"), false,
+            "#FFFFFF", null, 0, 0, null, List.of(para));
+        var pal = new TreeMap<String, String>();
+        pal.put("c0", "#1A73E8");
+        return new VDocument(VDocument.FORMAT, new VDocument.Source(300, 60, null), "#FFFFFF", pal, root, List.of()).validate();
+    }
+
+    @Test
+    void paragraphsRewrapAtOtherWidths() {
+        FxRuntime.call(() -> {
+            FxScene s = new FxScene(paragraph(), true, FxScene.DEFAULT_FONT);
+            s.selection().selectAll();
+            assertEquals("The quick brown fox jumps over\nthe lazy dog", s.selection().selectedText(), "source lines at source width");
+            assertEquals(60, s.contentHeight());
+
+            s.layout(150, 60);
+            s.selection().selectAll();
+            List<String> lines = List.of(s.selection().selectedText().split("\n"));
+            assertTrue(lines.size() >= 3, "rewrapped into more lines: " + lines);
+            assertEquals("The quick brown fox jumps over the lazy dog", String.join(" ", lines));
+            assertTrue(s.contentHeight() > 60, "the page grows to hold them: " + s.contentHeight());
+
+            s.layout(300, 60);
+            s.selection().selectAll();
+            assertEquals("The quick brown fox jumps over\nthe lazy dog", s.selection().selectedText(), "back to the source lines");
+            return null;
+        });
+    }
+
+    @Test
+    void renderingWithOnlyAWidthFitsTheRewrappedContent() {
+        BufferedImage img = PngRenderer.render(paragraph(), 150, 0, FxScene.DEFAULT_FONT);
+        assertEquals(150, img.getWidth());
+        assertTrue(img.getHeight() > 60, "taller than the source: " + img.getHeight());
+        // the last rewrapped line is still painted, not cut off
+        boolean ink = false;
+        for (int y = img.getHeight() - 30; y < img.getHeight(); y++) {
+            for (int x = 0; x < 150; x++) ink |= (rgb(img, x, y) & 0xFF) < 160;
+        }
+        assertTrue(ink, "ink near the bottom");
+    }
+
+    @Test
+    void linksStayClickableAfterRewrapping() {
+        VDocument p = paragraph();
+        VDocument linked = new VDocument(p.format(), p.source(), p.background(), p.palette(), p.root(),
+            List.of(Interaction.link("l2", "https://example.com/dog")));
+        FxRuntime.call(() -> {
+            FxScene s = new FxScene(linked, true, FxScene.DEFAULT_FONT);
+            List<String> opened = new java.util.ArrayList<>();
+            s.onLink(opened::add);
+            s.click("l2");
+            assertEquals(List.of("https://example.com/dog"), opened);
+
+            s.layout(150, 60);
+            List<javafx.scene.text.Text> dogs = s.canvas().lookupAll("Text").stream()
+                .map(javafx.scene.text.Text.class::cast)
+                .filter(t -> t.getText().contains("dog") && visible(t)).toList();
+            assertEquals(1, dogs.size(), "one rewrapped segment shows the linked run");
+            assertEquals(javafx.scene.Cursor.HAND, dogs.getFirst().getCursor());
+            javafx.event.Event.fireEvent(dogs.getFirst(), new javafx.scene.input.MouseEvent(
+                javafx.scene.input.MouseEvent.MOUSE_CLICKED, 1, 1, 1, 1, javafx.scene.input.MouseButton.PRIMARY, 1,
+                false, false, false, false, true, false, false, true, false, true, null));
+            assertEquals(2, opened.size(), "clicking the rewrapped words follows the link");
+            return null;
+        });
+    }
+
+    private static boolean visible(javafx.scene.Node n) {
+        for (javafx.scene.Node p = n; p != null; p = p.getParent()) if (!p.isVisible()) return false;
+        return true;
+    }
 }

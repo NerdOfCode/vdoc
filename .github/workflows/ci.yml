@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']  # main and every branch off it
+  pull_request:
+  workflow_dispatch:
+  workflow_call:  # release.yml runs the full test job before publishing
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Apple Silicon: Homebrew installs to /opt/homebrew, which the build's jna.library.path expects,
+    # and the runner has a display session for the JavaFX and WebKit tests.
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # pinned: output is byte-identical only for a given JDK (PNG/JPEG encoders, font metrics)
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4  # also validates the wrapper jar
+
+      - name: Install Tesseract
+        run: |
+          brew install tesseract
+          tesseract --version | head -1
+          ls /opt/homebrew/lib/libtesseract*.dylib
+
+      - name: Build and test
+        run: ./gradlew build --no-daemon --stacktrace
+
+      # Tests skip themselves (JUnit assumptions) without a JavaFX display or Tesseract. Locally
+      # that is a convenience; here it would mean a green run that tested much less, so fail.
+      - name: Fail on skipped tests
+        if: always()
+        shell: python3 {0}
+        run: |
+          import glob, sys, xml.etree.ElementTree as ET
+          files = glob.glob("*/build/test-results/test/*.xml")
+          if not files:
+              sys.exit("no test results found")
+          total = skipped = 0
+          for f in files:
+              for case in ET.parse(f).getroot().iter("testcase"):
+                  total += 1
+                  if case.find("skipped") is not None:
+                      skipped += 1
+                      print(f"::error file={f}::skipped: {case.get('classname')}.{case.get('name')}")
+          print(f"{total} tests, {skipped} skipped")
+          if skipped:
+              sys.exit(f"{skipped} test(s) skipped: a JavaFX display or Tesseract is missing on the runner")
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            */build/reports/tests/
+            */build/test-results/
+          retention-days: 14
