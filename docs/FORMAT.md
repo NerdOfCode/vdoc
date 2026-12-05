@@ -98,6 +98,26 @@ around it:
 brace stops the parse with its position, for example `line 4:16: unterminated string`. Nothing is
 silently ignored.
 
+**Limits.** A `.vdoc` is untrusted input, so these limits are part of the format. Readers check each one
+before allocating what it guards, and a file over any of them fails like any other parse error, with
+its position. Writers check them too, so a file that doesn't meet them is never written.
+
+| limit | value |
+|-------|-------|
+| file size | 64 MiB (UTF-8) |
+| words, strings and braces in the file | 2,000,000 |
+| words and strings in one statement | 64 |
+| node nesting depth (the top-level box is 1) | 256 |
+| nodes | 100,000 |
+| any coordinate, size or integer attribute | at most 16,777,216 in magnitude |
+| `source`, in pixels and in points | at most 65,536 on a side and 134,217,728 pixels |
+| one `data` image, from its header | 33,554,432 pixels |
+| all `image` nodes together, each reference counted | 134,217,728 pixels |
+
+`data` must be valid base64 of a PNG or JPEG. Image sizes are read from the header, without decoding
+the pixels. `render` applies the `source` limit to the size it renders at, including a page that grows
+when it rewraps at a narrower width.
+
 **Determinism.** Statements and attributes come out in a fixed order, numbers are integers, lines end
 in LF, and IDs and palette names follow stable rules. Capturing the same image twice gives
 byte-identical files. Comments aren't kept when a tool rewrites a file.

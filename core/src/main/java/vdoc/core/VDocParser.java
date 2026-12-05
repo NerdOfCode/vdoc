@@ -52,11 +52,23 @@ public final class VDocParser {
     private static final Pattern HEX_COLOR = Pattern.compile("#[0-9A-Fa-f]{6}");
     private static final Pattern STROKE = Pattern.compile("([^/]+)(?:/(\\d+))?");
 
-    private final List<Tok> toks;
-    private int p;
+    private final String src;
+    private final int n;
+    /** Lexer position; tokens are made one at a time, so the parser keeps only what nodes hold on to. */
+    private int i, line = 1, col = 1, tokens;
+    private boolean lineStart = true, ended;
+    private Tok cur;
+    private int nodes;
+    /** Decoded pixels per data name, and in all image nodes so far. */
+    private final Map<String, Long> dataPixels = new HashMap<>();
+    private long imagePixels;
 
     private VDocParser(String src) {
-        this.toks = lex(src);
+        if (src.length() > Limits.MAX_FILE_BYTES)
+            throw new ParseException(1, 1, "file is larger than " + (Limits.MAX_FILE_BYTES >> 20) + " MiB");
+        this.src = src;
+        this.n = src.length();
+        this.cur = lex();
     }
 
     public static VDocument parse(String src) {
@@ -65,16 +77,22 @@ public final class VDocParser {
 
     // ---------------------------------------------------------------- lexer
 
-    private static List<Tok> lex(String s) {
-        List<Tok> out = new ArrayList<>();
-        int line = 1, col = 1, i = 0, n = s.length();
-        boolean lineStart = true;
+    /** The next token; after the last one, an end of line and then EOF forever. */
+    private Tok lex() {
+        Tok t = lexOne();
+        if (t.type() != T.EOL && t.type() != T.EOF && ++tokens > Limits.MAX_TOKENS)
+            throw new ParseException(t.line(), t.col(), "more than " + Limits.MAX_TOKENS + " words in the file");
+        return t;
+    }
+
+    private Tok lexOne() {
+        String s = src;
         while (i < n) {
             char c = s.charAt(i);
             if (c == '\n') {
-                out.add(new Tok(T.EOL, "\n", line, col));
+                Tok t = new Tok(T.EOL, "\n", line, col);
                 i++; line++; col = 1; lineStart = true;
-                continue;
+                return t;
             }
             if (c == ' ' || c == '\t' || c == '\r') { i++; col++; continue; }
             if (lineStart && c == '/' && i + 1 < n && s.charAt(i + 1) == '/') {
@@ -83,8 +101,9 @@ public final class VDocParser {
             }
             lineStart = false;
             if (c == '{' || c == '}') {
-                out.add(new Tok(c == '{' ? T.OPEN : T.CLOSE, String.valueOf(c), line, col));
+                Tok t = new Tok(c == '{' ? T.OPEN : T.CLOSE, c == '{' ? "{" : "}", line, col);
                 i++; col++;
+                return t;
             } else if (c == '"') {
                 int startCol = col;
                 StringBuilder sb = new StringBuilder();
@@ -120,7 +139,7 @@ public final class VDocParser {
                         i++; col++;
                     }
                 }
-                out.add(new Tok(T.STRING, sb.toString(), line, startCol));
+                return new Tok(T.STRING, sb.toString(), line, startCol);
             } else {
                 int start = i, startCol = col;
                 while (i < n) {
@@ -128,12 +147,14 @@ public final class VDocParser {
                     if (d == ' ' || d == '\t' || d == '\r' || d == '\n' || d == '{' || d == '}' || d == '"') break;
                     i++; col++;
                 }
-                out.add(new Tok(T.WORD, s.substring(start, i), line, startCol));
+                return new Tok(T.WORD, s.substring(start, i), line, startCol);
             }
         }
-        out.add(new Tok(T.EOL, "\n", line, col));
-        out.add(new Tok(T.EOF, "", line, col));
-        return out;
+        if (!ended) {
+            ended = true;
+            return new Tok(T.EOL, "\n", line, col);
+        }
+        return new Tok(T.EOF, "", line, col);
     }
 
     // ---------------------------------------------------------------- statements
@@ -147,25 +168,33 @@ public final class VDocParser {
         Tok at;
     }
 
-    private Tok peek() { return toks.get(p); }
+    private Tok peek() { return cur; }
 
-    private Tok next() { return toks.get(p++); }
+    private Tok next() {
+        Tok t = cur;
+        cur = lex();
+        return t;
+    }
 
     private void skipBlank() {
-        while (peek().type() == T.EOL) p++;
+        while (peek().type() == T.EOL) next();
     }
 
     /** Words and strings up to the end of the line or an opening/closing brace. */
     private List<Tok> statement() {
         List<Tok> out = new ArrayList<>();
-        while (peek().type() == T.WORD || peek().type() == T.STRING) out.add(next());
+        while (peek().type() == T.WORD || peek().type() == T.STRING) {
+            if (out.size() == Limits.MAX_STATEMENT_TOKENS)
+                throw err(peek(), "more than " + Limits.MAX_STATEMENT_TOKENS + " words in one statement");
+            out.add(next());
+        }
         return out;
     }
 
     private void endLine() {
         Tok t = peek();
         if (t.type() != T.EOL) throw err(t, "expected end of line, found '" + t.text() + "'");
-        p++;
+        next();
     }
 
     private VDocument document() {
@@ -227,11 +256,16 @@ public final class VDocParser {
                     if (st.size() != 3) throw err(kw, "expected: data NAME BASE64");
                     String name = identifier(st.get(1), "data name");
                     if (data.put(name, st.get(2).text()) != null) throw err(st.get(1), "duplicate data " + name);
+                    try {
+                        dataPixels.put(name, Limits.imagePixels(st.get(2).text(), true));
+                    } catch (IllegalArgumentException e) {
+                        throw err(st.get(2), "data " + name + ": " + e.getMessage());
+                    }
                     endLine();
                 }
                 case "box", "para", "text", "line", "image" -> {
                     if (root != null) throw err(kw, "only one top-level node is allowed; nest it inside the root box");
-                    root = node();
+                    root = node(1);
                     if (!root.kind.equals("box")) throw err(kw, "the top-level node must be a box");
                 }
                 default -> throw err(kw, "unknown statement '" + kw.text() + "'");
@@ -265,10 +299,21 @@ public final class VDocParser {
             else throw err(t, "unexpected '" + t.text() + "' in source");
         }
         if (scale != null && scale <= 0) throw err(st.getFirst(), "scale must be positive");
-        return new VDocument.Source(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), scale, sha);
+        VDocument.Source src = new VDocument.Source(number(st.get(1), m.group(1)), number(st.get(1), m.group(2)), scale, sha);
+        try {
+            Limits.checkCanvas("source", src.width(), src.height());
+            Limits.checkCanvas("source in points", Math.round(src.width() / src.scaleOrOne()),
+                Math.round(src.height() / src.scaleOrOne()));
+        } catch (IllegalArgumentException e) {
+            throw err(st.getFirst(), e.getMessage());
+        }
+        return src;
     }
 
-    private Raw node() {
+    private Raw node(int depth) {
+        Tok first = peek();
+        if (depth > Limits.MAX_DEPTH) throw err(first, "nodes are nested deeper than " + Limits.MAX_DEPTH);
+        if (++nodes > Limits.MAX_NODES) throw err(first, "more than " + Limits.MAX_NODES + " nodes");
         List<Tok> st = statement();
         Raw r = new Raw();
         r.at = st.getFirst();
@@ -282,8 +327,9 @@ public final class VDocParser {
         Matcher pm = POS.matcher(st.get(i).text()), sm = SIZE.matcher(st.get(i + 1).text());
         if (!pm.matches()) throw err(st.get(i), "expected position X,Y");
         if (!sm.matches()) throw err(st.get(i + 1), "expected size WxH");
-        r.bounds = new Bounds(Integer.parseInt(pm.group(1)), Integer.parseInt(pm.group(2)),
-            Integer.parseInt(sm.group(1)), Integer.parseInt(sm.group(2)));
+        Tok pt = st.get(i), stk = st.get(i + 1);
+        r.bounds = new Bounds(number(pt, pm.group(1)), number(pt, pm.group(2)),
+            number(stk, sm.group(1)), number(stk, sm.group(2)));
         for (Tok t : st.subList(i + 2, st.size())) {
             if (t.type() == T.STRING) {
                 if (!r.kind.equals("text")) throw err(t, "only text nodes take a string");
@@ -305,13 +351,13 @@ public final class VDocParser {
             while (true) {
                 skipBlank();
                 Tok t = peek();
-                if (t.type() == T.CLOSE) { p++; break; }
+                if (t.type() == T.CLOSE) { next(); break; }
                 if (t.type() == T.EOF) throw err(open, "unclosed '{'");
                 if (para && !(t.type() == T.WORD && t.text().equals("text")))
                     throw err(t, "a para holds only text nodes; expected 'text' or '}'");
                 if (t.type() != T.WORD || !Set.of("box", "para", "text", "line", "image").contains(t.text()))
                     throw err(t, "expected a node (box, para, text, line, image) or '}'");
-                r.children.add(node());
+                r.children.add(node(depth + 1));
             }
         }
         endLine();
@@ -356,7 +402,7 @@ public final class VDocParser {
                     Matcher m = STROKE.matcher(value(st));
                     if (!m.matches()) throw err(st, "expected stroke=COLOR or stroke=COLOR/WIDTH");
                     stroke = colorRef(st, m.group(1));
-                    strokeWidth = m.group(2) == null ? 1 : Integer.parseInt(m.group(2));
+                    strokeWidth = m.group(2) == null ? 1 : number(st, m.group(2));
                     if (strokeWidth < 1) throw err(st, "stroke width must be at least 1");
                 }
                 int radius = a.integer("radius");
@@ -387,6 +433,9 @@ public final class VDocParser {
                 if (ref == null) throw err(r.at, "image node needs ref=NAME");
                 String d = data.get(value(ref));
                 if (d == null) throw err(ref, "no 'data " + value(ref) + "' statement");
+                imagePixels += dataPixels.get(value(ref));
+                if (imagePixels > Limits.MAX_TOTAL_IMAGE_PIXELS)
+                    throw err(ref, "images have more than " + Limits.MAX_TOTAL_IMAGE_PIXELS + " pixels in all");
                 yield new Node.Image(r.id, r.bounds, anchor, hidden, d);
             }
             default -> throw err(r.at, "unknown node kind " + r.kind);
@@ -412,13 +461,9 @@ public final class VDocParser {
         int integer(String key) {
             Tok t = take(key);
             if (t == null) return 0;
-            try {
-                int v = Integer.parseInt(value(t));
-                if (v < 0) throw new NumberFormatException();
-                return v;
-            } catch (NumberFormatException e) {
-                throw err(t, key + " expects a non-negative integer");
-            }
+            String v = value(t);
+            if (!v.matches("\\d+")) throw err(t, key + " expects a non-negative integer");
+            return number(t, v);
         }
 
         String color(String key) {
@@ -462,6 +507,14 @@ public final class VDocParser {
                 throw err(t, "unknown attribute '" + t.text().split("=", 2)[0] + "' for " + r.kind);
             }
         }
+    }
+
+    /** A decimal integer of at most {@link Limits#MAX_COORD} in magnitude; {@code digits} already matched {@code -?\d+}. */
+    private static int number(Tok t, String digits) {
+        String abs = digits.startsWith("-") ? digits.substring(1) : digits;
+        if (abs.length() > 9 || Integer.parseInt(abs) > Limits.MAX_COORD)
+            throw err(t, digits + " is out of range (at most " + Limits.MAX_COORD + ")");
+        return Integer.parseInt(digits);
     }
 
     private String value(Tok t) {

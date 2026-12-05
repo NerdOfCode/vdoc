@@ -44,7 +44,10 @@ the root `build.gradle.kts` (`fxPlatform`).
   and siblings below follow the lowest edge above them. `Reflow` (word splitting, greedy line breaks)
   and `Paragraphs` (screenshot paragraph heuristics) are toolkit-free so they can be unit tested.
   `ImageData.encode` is the single encoder for raster crops (PNG, or JPEG for photos); `ImageDiff`
-  computes SSIM/MAE for `validate`. `Log` is the global `--verbose` sink (`Log.debug(area, fmt, …)`).
+  computes SSIM/MAE for `validate`. `Limits` holds the format's fixed resource limits (file bytes,
+  tokens, depth, nodes, coordinates, source and image pixels). The parser enforces them as it reads,
+  before allocating, and `VDocument.validate` repeats them, so `VDocCodec.write` never writes a file
+  that won't read back. `Log` is the global `--verbose` sink (`Log.debug(area, fmt, …)`).
 - **interpreter** — screenshot → `VDocument`. `Interpreter` drives the pipeline: OCR (`TesseractTextDetector`)
   → `TextStyler` → paint text out → `Segmenter` flood fill → `ShapeClassifier` (OpenCV contours) →
   `OutlineAssembler` → raster fallback → containment tree. `docs/HOW-IT-WORKS.md` "How capture works" describes each step.

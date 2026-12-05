@@ -10,6 +10,7 @@ import javafx.scene.SnapshotParameters;
 import javafx.scene.image.WritableImage;
 import javafx.scene.paint.Color;
 import javax.imageio.ImageIO;
+import vdoc.core.Limits;
 import vdoc.core.VDocument;
 
 /** Renders a document offscreen to an image. */
@@ -21,12 +22,14 @@ public final class PngRenderer {
      * differs from the source height when paragraphs rewrap at a new width.
      */
     public static BufferedImage render(VDocument doc, int width, int fitHeight, String fontFamily) {
+        Limits.checkCanvas("render size", width, Math.max(1, fitHeight));
         return FxRuntime.call(() -> {
             FxScene s = new FxScene(doc, false, fontFamily);
             int height = fitHeight;
             if (height <= 0) {
                 s.layout(width, doc.source().height());
                 height = Math.max(1, s.contentHeight());
+                Limits.checkCanvas("render size", width, height); // narrow widths make tall pages
             }
             vdoc.core.Log.debug("render", "%dx%d, %d nodes, font %s", width, height, doc.index().size(), fontFamily);
             s.layout(width, height);

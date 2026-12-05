@@ -115,8 +115,8 @@ details.
 | **Large files for image-heavy pages** | Raster crops are inlined as base64. A long blog page with photos is a few hundred KB, and a busy Retina screenshot can be more. |
 
 **Good fit:** archiving or diffing what a UI looked like, turning screenshots into searchable and
-editable text, regression snapshots of web pages that you can read in review, and a lightweight, safe
-document format for experiments.
+editable text, regression snapshots of web pages that you can read in review, and a lightweight
+document format with no scripting, for experiments.
 
 **Poor fit:** faithful archiving of web pages (use WARC or SingleFile), extracting structured data,
 accessibility, and anything that has to keep working on Linux or Windows today.
@@ -213,9 +213,11 @@ Read this before you rely on VDOC for anything.
   redirect. For a URL, every request goes through a filtering proxy in the main VDOC process, which
   connects to the exact address it checked. With the sandbox, the worker can't get around it.
   With `--no-sandbox` only Java-level filters remain.
-- **Opening a `.vdoc` is safe.** The format has no scripting. Clicking a link in the viewer does open
-  it in your system browser, though, and links can point at any absolute `http(s)`, `mailto:` or
-  `file:` URL. Hover first: the viewer shows the URL.
+- **A `.vdoc` can't run code, but it is still untrusted input.** The format has no scripting. Parsing
+  is strict and has fixed limits on file size, nesting, node count and image pixels (see
+  [FORMAT.md](docs/FORMAT.md)), so a hostile file is rejected before it can exhaust memory. A
+  link in the viewer opens in your system browser, and it can point at any absolute `http(s)`,
+  `mailto:` or `file:` URL. Hover first: the viewer shows the URL.
 
 ### Content and privacy
 
@@ -234,6 +236,10 @@ Read this before you rely on VDOC for anything.
 
 - **It may change before 1.0.** Files from older versions can stop parsing, and the parser is strict
   on purpose: an unknown statement or attribute is an error.
+- **Files have hard size limits.** A file over 64 MiB, with more than 100,000 nodes, nested deeper than
+  256, or whose images add up to more than 134 million pixels is rejected. The same goes for a source
+  over 65,536 px on a side. `capture` and `convert` fail rather than write such a file. The limits are
+  fixed, not options, so a file that opens on one machine opens on every one.
 - **Comments are dropped** when a tool rewrites a file, for example a hand-edited file that you
   capture again.
 

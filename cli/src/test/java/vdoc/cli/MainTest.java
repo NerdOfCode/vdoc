@@ -56,6 +56,15 @@ class MainTest {
     }
 
     @Test
+    void hostileFilesFailWithAPositionNotACrash() throws Exception {
+        Path deep = dir.resolve("deep.vdoc");
+        Files.writeString(deep, "vdoc 1\nsource 10x10\n" + "box 0,0 1x1 {\n".repeat(100_000) + "}\n".repeat(100_000));
+        assertEquals(3, run("render", deep.toString(), "-o", dir.resolve("x.png").toString()));
+        assertTrue(err.toString().contains("line 259:1: nodes are nested deeper than 256"), err.toString());
+        assertFalse(Files.exists(dir.resolve("x.png")));
+    }
+
+    @Test
     void verboseErrorsIncludeAStackTrace() {
         assertEquals(3, run("render", dir.resolve("missing.vdoc").toString(), "-o", "x.png"));
         assertFalse(err.toString().contains("\tat "));

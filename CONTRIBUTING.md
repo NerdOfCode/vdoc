@@ -48,7 +48,8 @@ Dependencies run `core` ← `interpreter`, `renderer` ← `html` ← `cli`.
   a fixed statement and attribute order, integers only, LF line endings, and stable IDs and palette
   names. Default-valued attributes are not written.
 - **Strict parsing.** Unknown statements or attributes are errors with a `line:col` position. They
-  are never ignored.
+  are never ignored. A `.vdoc` is untrusted: anything that allocates in proportion to a value in the
+  file (pixels, nodes, depth) needs a bound in `Limits`, checked before the allocation.
 - **Text stays text-first.** Every text node is a single line with its string last. Siblings are in
   reading order, and a text node comes after any sibling that overlaps it.
 - **Docs move with behavior.** A new attribute touches `Node`, `VDocParser`, `VDocWriter`, `FxScene` and

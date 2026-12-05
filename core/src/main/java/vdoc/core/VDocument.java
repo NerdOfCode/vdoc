@@ -73,9 +73,13 @@ public record VDocument(String format, Source source, String background,
         return out;
     }
 
-    /** Checks structural invariants; throws {@link IllegalStateException} on the first violation. */
+    /**
+     * Checks structural invariants and the format's {@link Limits}; throws {@link IllegalStateException} on
+     * the first violation.
+     */
     public VDocument validate() {
         if (!FORMAT.equals(format)) throw new IllegalStateException("unsupported format: " + format);
+        Limits.check(this);
         Map<String, Node> idx = index();
         for (Node n : idx.values()) {
             switch (n) {
