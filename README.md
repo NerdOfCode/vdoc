@@ -34,6 +34,7 @@ HTML goes through JavaFX's embedded WebKit. A `.vdoc` never contains or runs HTM
   - [Capturing screenshots](#capturing-screenshots)
   - [Converting HTML](#converting-html)
   - [Security](#security)
+  - [Content and privacy](#content-and-privacy)
   - [The format](#the-format)
 - [Usage](#usage)
   - [Viewer](#viewer)
@@ -193,6 +194,19 @@ Read this before you rely on VDOC for anything.
   it in your system browser, though, and links can point at any absolute `http(s)`, `mailto:` or
   `file:` URL. Hover first: the viewer shows the URL.
 
+### Content and privacy
+
+- **A `.vdoc` contains everything it was made from.** Text is stored as plain, readable strings, and
+  whatever isn't recognized as text or a shape (photos, avatars, text OCR missed) is embedded as image
+  data. Sharing a `.vdoc` shares all of it, so crop or redact the screenshot or page before you capture
+  or convert it.
+- **Links are copied as they are**, including query strings, which can carry tracking IDs or tokens.
+- **A capture is an approximation, not a record.** OCR can misread words and numbers, so check the text
+  before relying on it anywhere exact wording matters.
+- **You need the rights to what you convert.** `convert` and `capture` copy a page's text and images.
+  Copyright and a site's terms still apply to that content. VDOC's license covers VDOC, not what you
+  make with it.
+
 ### The format
 
 - **It may change before 1.0.** Files from older versions can stop parsing, and the parser is strict
@@ -255,6 +269,9 @@ VDOC is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AG
 You may use, modify and redistribute it. If you distribute a modified version, or run one as a network
 service (for example a hosted "convert this URL" site), you must make your full source available to
 its users under the same license and keep the copyright and license notices.
+
+VDOC is provided as is, without warranty of any kind, to the extent permitted by law. See sections 15
+and 16 of the license.
 
 Dependencies: OpenCV and Tess4J are Apache-2.0, JavaFX is GPLv2 with the Classpath Exception, and
 slf4j is MIT.
