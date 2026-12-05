@@ -22,6 +22,25 @@ HTML goes through JavaFX's embedded WebKit. A `.vdoc` never contains or runs HTM
 > - [Releases](https://github.com/NerdOfCode/vdoc/releases) have a CLI zip for **Apple Silicon Macs
 >   only**. It still needs JDK 25 and Tesseract installed. On anything else, build from source. There are no Maven artifacts.
 
+## Contents
+
+- [What a `.vdoc` looks like](#what-a-vdoc-looks-like)
+- [Quick start](#quick-start)
+- [Is VDOC right for you?](#is-vdoc-right-for-you)
+  - [Strengths](#strengths)
+  - [Weaknesses](#weaknesses)
+- [Pitfalls](#pitfalls)
+  - [Setup and platform](#setup-and-platform)
+  - [Capturing screenshots](#capturing-screenshots)
+  - [Converting HTML](#converting-html)
+  - [Security](#security)
+  - [The format](#the-format)
+- [Usage](#usage)
+  - [Viewer](#viewer)
+  - [Examples](#examples)
+- [Documentation](#documentation)
+- [License](#license)
+
 ## What a `.vdoc` looks like
 
 This is an excerpt of [`examples/login.vdoc`](examples/login.vdoc), captured from
