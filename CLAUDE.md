@@ -59,7 +59,8 @@ the root `build.gradle.kts` (`fxPlatform`).
   paragraph context per block element; any non-text inline content "spoils" it, so only plain-text
   blocks of 2+ lines become `para` items. Items inside `<a href>` carry the link; `HtmlConverter.Builder` turns it into an
   `Interaction.link` (`on click ID open "URL"`) on the outermost node only. Local pages are served by
-  `LocalServer` on 127.0.0.1; `NetworkGuard` (a default `ProxySelector`) blocks remote requests, which only
+  `LocalServer` on 127.0.0.1. Page scripts are off unless `--js`. `NetworkGuard` (a default `ProxySelector`)
+  allows only that server's origin for local pages, and the entry origin plus public addresses for URLs; it only
   works because WebKit's legacy loader is forced (`com.sun.webkit.useHTTP2Loader=false`, set in cli and
   html test JVM args — don't remove it).
 - **cli** — `Main.run(args, out, err)` dispatches subcommands with the small `Args` parser; returns exit

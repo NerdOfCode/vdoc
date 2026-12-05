@@ -43,10 +43,10 @@ public final class Main {
           convert <page.html|URL> -o <page.vdoc>    convert an HTML page: a local file (offline)
                                                     or an http(s) URL (fetched over the network)
               --width <px> --height <px>   viewport (default: 1280x800); the whole page is captured
-              --no-js             do not run the page's scripts (default: run them; SPAs need it)
+              --js                run the page's scripts (default: off; SPAs need it; trusted pages only)
               --root <dir>        directory served as the site root (local files; default: the page's folder)
               --user-agent <ua>   User-Agent to send (default: Safari on macOS)
-              --timeout <ms>      give up waiting for the page to settle (default: 15000)
+              --timeout <ms>      stop waiting for the page to settle (default: 15000)
               --reference <png>   also save WebKit's own rendering, for `validate`
               --view              open the result in the viewer afterwards
           view <page.vdoc>                          open the interactive viewer at on-screen size
@@ -87,7 +87,7 @@ public final class Main {
             return switch (argv[0]) {
                 case "capture" -> capture(new Args(rest, Set.of("--no-ocr", "--no-images", "--view"),
                     Set.of("--output", "--tessdata", "--lang", "--scale")), out);
-                case "convert" -> convert(new Args(rest, Set.of("--no-js", "--view"),
+                case "convert" -> convert(new Args(rest, Set.of("--js", "--view"),
                     Set.of("--output", "--width", "--height", "--root", "--timeout", "--reference", "--user-agent")), out, err);
                 case "view" -> view(new Args(rest, Set.of(), Set.of("--font")));
                 case "render" -> render(new Args(rest, Set.of(), Set.of("--output", "--width", "--height", "--font")), out);
@@ -170,7 +170,7 @@ public final class Main {
         if (a.flag("--view")) FxRuntime.startInteractive();
         var opts = vdoc.html.HtmlConverter.Options.DEFAULT;
         opts = opts.withViewport(a.intOr("--width", opts.width()), a.intOr("--height", opts.height()))
-            .withJavascript(!a.flag("--no-js"))
+            .withJavascript(a.flag("--js"))
             .withTimeout(a.intOr("--timeout", (int) opts.timeoutMillis()));
         if (a.get("--root") != null) opts = opts.withRoot(Path.of(a.get("--root")));
         if (a.get("--user-agent") != null) opts = opts.withUserAgent(a.get("--user-agent"));
@@ -192,10 +192,15 @@ public final class Main {
             Log.debug("cli", "wrote WebKit reference %s", a.get("--reference"));
         }
         if (!result.blocked().isEmpty()) {
-            err.printf(Locale.ROOT, "vdoc: blocked %d remote request(s) (conversion is offline):%n", result.blocked().size());
+            err.printf(Locale.ROOT, remote
+                ? "vdoc: blocked %d request(s) to loopback or private network addresses:%n"
+                : "vdoc: blocked %d request(s) (local conversion reaches only its own files):%n", result.blocked().size());
             result.blocked().stream().limit(5).forEach(u -> err.println("  " + u));
             if (result.blocked().size() > 5) err.println("  ...");
         }
+        if (result.scriptsSkipped() > 0) err.printf(Locale.ROOT,
+            "vdoc: page has %d script(s) that did not run; pass --js if it renders with JavaScript (trusted pages only)%n",
+            result.scriptsSkipped());
         if (!result.settled()) err.println("vdoc: page did not settle before the timeout; captured it as it was");
         if (result.truncated()) err.println("vdoc: page is very tall; captured only the top part");
         if (remote) err.println("vdoc: fetched over the network; a live page can convert differently each time");

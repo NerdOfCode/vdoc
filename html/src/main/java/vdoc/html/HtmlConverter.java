@@ -42,11 +42,15 @@ import vdoc.renderer.FxRuntime;
  * WebKit. Text, colors, borders and radii come straight from computed styles; images, SVG, canvas,
  * icon glyphs and CSS background images are kept as raster crops.
  *
- * <p>A local page ({@link #convert(Path)}) is served from 127.0.0.1 and every remote request is blocked;
- * the clock is frozen and {@code Math.random} seeded before page scripts run, so it converts the same way
- * each time. A remote page ({@link #convert(URI)}) loads straight from its server with network access;
- * nothing can be injected ahead of its scripts, so its output can differ between runs. Conversion waits until the DOM and the local network have been quiet for
- * {@link Options#settleMillis()}, or until {@link Options#timeoutMillis()}.
+ * <p>Page scripts are off unless {@link Options#javascript()} is set. A local page ({@link #convert(Path)})
+ * is served from 127.0.0.1 and can reach nothing but that server; with scripts on, the clock is frozen and
+ * {@code Math.random} seeded before they run, so it converts the same way each time. A remote page
+ * ({@link #convert(URI)}) loads straight from its server with network access to its own origin and to
+ * public addresses only (see {@link NetworkGuard}); nothing can be injected ahead of its scripts, so its
+ * output can differ between runs. Conversion waits until the DOM and the network have been quiet for
+ * {@link Options#settleMillis()}, or until {@link Options#timeoutMillis()}, which bounds only that wait.
+ *
+ * <p>The page runs in this JVM. Its limits are filters inside the process, not an OS sandbox.
  */
 public final class HtmlConverter {
 
@@ -62,7 +66,7 @@ public final class HtmlConverter {
         /** A current Safari on macOS, which is what this WebKit build actually is. */
         public static final String SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
             + "(KHTML, like Gecko) Version/18.4 Safari/605.1.15";
-        public static final Options DEFAULT = new Options(1280, 800, true, 15_000, 500, 20_000, 2, null, SAFARI);
+        public static final Options DEFAULT = new Options(1280, 800, false, 15_000, 500, 20_000, 2, null, SAFARI);
 
         public Options {
             if (width < 100 || height < 100) throw new IllegalArgumentException("viewport must be at least 100x100");
@@ -78,11 +82,13 @@ public final class HtmlConverter {
 
     /**
      * @param reference the page as WebKit painted it, at document size; useful for {@code validate}
-     * @param blocked remote URLs the page tried to load
+     * @param blocked URLs the page tried to load and was not allowed to
      * @param settled false if the timeout hit before the page went quiet
      * @param truncated true if the page was taller than {@link Options#maxHeight()}
+     * @param scriptsSkipped {@code <script>} elements that did not run because scripts were off
      */
-    public record Result(VDocument document, BufferedImage reference, List<String> blocked, boolean settled, boolean truncated) {}
+    public record Result(VDocument document, BufferedImage reference, List<String> blocked, boolean settled,
+                         boolean truncated, int scriptsSkipped) {}
 
     private static final String SHIM = LocalServer.resource("/vdoc/html/shim.js");
     private static final String EXTRACT = LocalServer.resource("/vdoc/html/extract.js");
@@ -114,8 +120,8 @@ public final class HtmlConverter {
         String sha = sha256(Files.readAllBytes(entry));
         Log.debug("convert", "local page %s, site root %s (offline)", entry, root);
         FxRuntime.start();
-        try (NetworkGuard guard = NetworkGuard.install();
-             LocalServer server = new LocalServer(root, entry, opt.javascript() ? INJECT : INJECT.substring(0, INJECT.indexOf("<script>")))) {
+        try (LocalServer server = new LocalServer(root, entry, opt.javascript() ? INJECT : INJECT.substring(0, INJECT.indexOf("<script>")));
+             NetworkGuard guard = NetworkGuard.offline(server.entryUri())) {
             return run(server.entryUri().toString(), sha, false, page -> waitForLocalSettle(page, server), guard::blocked);
         }
     }
@@ -125,9 +131,11 @@ public final class HtmlConverter {
         String scheme = url.getScheme() == null ? "" : url.getScheme().toLowerCase(java.util.Locale.ROOT);
         if (!scheme.equals("http") && !scheme.equals("https")) throw new IllegalArgumentException("not an http(s) URL: " + url);
         if (opt.root() != null) throw new IllegalArgumentException("--root applies to local files only");
-        Log.debug("convert", "remote page %s (network enabled)", url);
+        Log.debug("convert", "remote page %s (network enabled: its own origin and public addresses)", url);
         FxRuntime.start();
-        return run(url.toString(), null, true, this::waitForRemoteSettle, List::of);
+        try (NetworkGuard guard = NetworkGuard.publicOnly(url)) {
+            return run(url.toString(), null, true, this::waitForRemoteSettle, guard::blocked);
+        }
     }
 
     @FunctionalInterface
@@ -149,6 +157,8 @@ public final class HtmlConverter {
             Log.debug("convert", settled ? "page settled after %d ms" : "page did not settle; giving up after %d ms",
                 (System.nanoTime() - t0) / 1_000_000);
             FxRuntime.call(() -> { page.addStyle(FREEZE_MOTION); page.engine.executeScript("window.scrollTo(0,0)"); return null; });
+            int scriptsSkipped = opt.javascript() ? 0
+                : num(FxRuntime.call(() -> page.engine.executeScript("document.scripts.length")));
             page.frames(3);
 
             String json;
@@ -189,7 +199,7 @@ public final class HtmlConverter {
             // links into a local site are kept as written; the loopback URL means nothing afterwards
             String localOrigin = remote ? null : URI.create(url).resolve("/").toString();
             VDocument doc = build(items, w, h, (String) data.get("bg"), sha, reference, bare, localOrigin);
-            return new Result(doc, scaleDown(reference, w, h), blocked.get(), settled, truncated);
+            return new Result(doc, scaleDown(reference, w, h), blocked.get(), settled, truncated, scriptsSkipped);
         } finally {
             FxRuntime.call(() -> { page.close(); return null; });
         }

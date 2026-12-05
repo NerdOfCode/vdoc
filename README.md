@@ -82,7 +82,7 @@ alias vdoc="$PWD/cli/build/install/vdoc/bin/vdoc"
 
 vdoc capture examples/login.png -o login.vdoc --view     # screenshot → .vdoc, then open it
 vdoc validate login.vdoc examples/login.png              # prints ssim=0.9784 mae=0.0051  PASS
-vdoc convert examples/html/index.html -o page.vdoc --view
+vdoc convert examples/html/index.html -o page.vdoc --js --view   # --js: the example renders with a script
 ```
 
 `./gradlew build` compiles and runs all tests. See [CONTRIBUTING.md](CONTRIBUTING.md) for development
@@ -97,7 +97,7 @@ details.
 | **Text you can read and diff** | Plain text with one node per line. It works with `git diff`, `grep` and code review. Every string is stored losslessly as Unicode. |
 | **Deterministic** | The same input and the same JDK give a byte-identical file. That makes outputs safe to commit and compare in CI. |
 | **Inert and self-contained** | A `.vdoc` file can't run code or fetch anything. Images are embedded, so a single file is the whole document. |
-| **Offline** | `capture` and local `convert` never use the network, and `convert` blocks and reports any remote request. Only converting a URL goes online. |
+| **Offline** | `capture` and local `convert` never use the network, and `convert` blocks and reports any request outside its own local file server. Only converting a URL goes online. |
 | **No AI** | Results come from explainable, reproducible heuristics. No API key or GPU is needed, and nothing is invented that wasn't in the source. |
 | **Measurable** | `validate` scores every reconstruction with SSIM and MAE, so you can see how close it is instead of guessing. |
 | **Reflows** | Nodes carry anchors, and paragraphs rewrap when the window is resized. That goes beyond a flat image. |
@@ -175,8 +175,11 @@ Read this before you rely on VDOC for anything.
   data. Convert the deployed URL instead.
 - **There are no cookies or logins.** You get whatever an anonymous visitor sees, including cookie
   banners and login walls.
+- **Scripts don't run unless you pass `--js`.** Without it you get the HTML as served, so a React or
+  Vue app converts as its empty shell. VDOC warns when a page had scripts that didn't run.
 - **Slow pages are cut short.** A page that never settles is converted as it is when `--timeout` (15 s)
-  expires, with a warning.
+  expires, with a warning. The timeout covers only that wait, not the whole conversion: loading,
+  extraction and painting afterwards have no limit.
 - **Lost in conversion:** the page's own fonts, underlines and other text decorations, shadows,
   gradients and transforms (background images are kept as rasters), open shadow DOM and cross-origin
   iframes. Only blocks of plain text become rewrappable paragraphs.
@@ -185,11 +188,16 @@ Read this before you rely on VDOC for anything.
 
 ### Security
 
-- **Converting a URL runs that site's JavaScript** in JavaFX's embedded WebKit. That engine gets
-  security fixes on JavaFX's release schedule, not your browser's, and has no extra sandbox beyond the
-  JVM process. Only convert sites you'd trust in an older browser.
-- **Converting a local file also runs its scripts.** The network is blocked, and the local server only
-  serves the page's own folder (or `--root`). For HTML you don't trust, add `--no-js`.
+- **HTML conversion is not sandboxed.** The page loads in JavaFX's embedded WebKit inside the VDOC
+  process. That engine gets security fixes on JavaFX's release schedule, not your browser's, and VDOC
+  adds no OS-level isolation: no separate process, no memory limit, and no limit on total run time. Don't
+  run `convert` as a service for HTML or URLs from people you don't trust.
+- **`--js` runs the page's JavaScript.** Scripts are off by default. Only pass `--js` for pages you'd
+  trust in an older browser.
+- **Network limits are a filter inside the JVM.** A local file can reach only VDOC's own file server,
+  which serves just the page's folder (or `--root`). A URL can reach its own origin and the public
+  internet, but not other loopback ports or private, link-local (cloud metadata) or other internal
+  addresses, even after a redirect. These checks run in Java, not in the operating system.
 - **Opening a `.vdoc` is safe.** The format has no scripting. Clicking a link in the viewer does open
   it in your system browser, though, and links can point at any absolute `http(s)`, `mailto:` or
   `file:` URL. Hover first: the viewer shows the URL.
@@ -218,7 +226,7 @@ Read this before you rely on VDOC for anything.
 
 ```sh
 vdoc capture screenshot.png -o page.vdoc      # [--no-ocr] [--no-images] [--tessdata DIR] [--lang eng] [--scale N]
-vdoc convert page.html -o page.vdoc           # [--width 1280] [--height 800] [--no-js] [--root DIR] [--timeout MS] [--reference PNG]
+vdoc convert page.html -o page.vdoc           # [--width 1280] [--height 800] [--js] [--root DIR] [--timeout MS] [--reference PNG]
 vdoc convert https://example.com -o page.vdoc # same options except --root; plus [--user-agent UA]
 vdoc view page.vdoc                           # [--font FAMILY]
 vdoc render page.vdoc -o output.png           # [--width W] [--height H] [--font FAMILY]; with only --width,

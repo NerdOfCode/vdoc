@@ -9,25 +9,30 @@ borders and radii are exact rather than guessed from pixels. The input can be a 
 converted offline and deterministically, or an `http(s)://` URL, which is fetched live.
 
 ```sh
-vdoc convert examples/html/index.html -o page.vdoc --reference webkit.png
+vdoc convert examples/html/index.html -o page.vdoc --js --reference webkit.png
 vdoc validate page.vdoc webkit.png            # compare against WebKit's own rendering
 ```
 
 - **Offline.** The page's folder is served from `127.0.0.1`, which makes ES modules, `fetch` of local
-  files and `/absolute/paths` work. Any remote request is blocked and listed on stderr. For a built SPA,
+  files and `/absolute/paths` work. Any other request, remote or to another port on the machine, is
+  blocked and listed on stderr. For a built SPA,
   point at its `dist/index.html`, or pass `--root` when assets live above the page. Extensionless paths
   fall back to the page, so client-side routes resolve.
-- **URLs** load straight from the site, with network access for that conversion only.
+- **URLs** load straight from the site, with network access for that conversion only. The page can
+  reach its own origin (even if that's a local dev server) and public addresses. Requests to other
+  loopback ports and to private, link-local, carrier-grade NAT and unique-local addresses are blocked,
+  including after a redirect.
   - The clock freeze and random seeding below can't be injected ahead of a remote page's scripts, so a
     live page can convert differently each run. vdoc says so on stderr.
   - The page counts as settled once its DOM, fonts and number of loaded resources have stopped changing.
   - Requests go out as Safari on macOS, which is the engine this really is. Use `--user-agent` to
     change that.
   - `source` has no `sha256`, because there's no local file to hash.
-- **JavaScript runs by default,** so React, Vue and other SPAs render. Before page scripts run, the clock
-  is frozen at 2026-01-01T00:00Z and `Math.random` is seeded, which keeps conversion deterministic.
-  Conversion starts once the DOM, fonts and local requests have been quiet for 500ms, or when
-  `--timeout` expires. `--no-js` converts the static HTML only.
+- **JavaScript is off by default,** so you get the HTML as served and a warning if it had scripts.
+  `--js` runs them, which React, Vue and other SPAs need. Before page scripts run, the clock is frozen
+  at 2026-01-01T00:00Z and `Math.random` is seeded, which keeps conversion deterministic. Conversion
+  starts once the DOM, fonts and local requests have been quiet for 500ms, or when `--timeout` expires.
+  `--timeout` bounds only that wait.
 - **The whole page is captured** at the given viewport width. `--height` is the viewport height, which
   decides `vh` units.
 - **What becomes what:**

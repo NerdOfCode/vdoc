@@ -26,7 +26,7 @@ are just as useful as code. Attach the input image or HTML and the `.vdoc` it pr
 - **Tests must not use the internet.** `RemoteConvertTest` uses a local `HttpServer` as a stand-in for
   a remote site.
 - **Don't remove `-Dcom.sun.webkit.useHTTP2Loader=false`** from the cli or html JVM arguments. The
-  network guard that keeps local conversion offline only works with WebKit's legacy loader.
+  network guard that limits what a converted page can reach only works with WebKit's legacy loader.
 
 ## Module layout
 
