@@ -28,6 +28,18 @@ vdoc validate page.vdoc webkit.png            # compare against WebKit's own ren
   - Requests go out as Safari on macOS, which is the engine this really is. Use `--user-agent` to
     change that.
   - `source` has no `sha256`, because there's no local file to hash.
+- **In a worker.** The conversion runs in a separate JVM (`vdoc __convert-worker`) with an empty
+  environment and its own temporary folder as home. The main process stops it at `--max-time` or
+  `--max-memory` (resident memory, checked with `ps`). It then parses the worker's `.vdoc` strictly and
+  writes it out itself.
+  - On macOS the worker runs under `sandbox-exec`. The profile denies network access except for one
+    loopback port, file contents in home, temp and external volumes except an allow-list, writes outside
+    its folder, and starting any program but `java`. Elsewhere `--no-sandbox` is required.
+  - A local page's server listens on a port the main process picked, the only one the sandbox lets
+    the worker use.
+  - A URL's requests all go to an egress proxy in the main process (the worker's only allowed port). It
+    tunnels HTTPS (`CONNECT`) and forwards plain HTTP. It allows the entry origin and public addresses
+    and connects to the address it checked, so DNS can't change in between.
 - **JavaScript is off by default,** so you get the HTML as served and a warning if it had scripts.
   `--js` runs them, which React, Vue and other SPAs need. Before page scripts run, the clock is frozen
   at 2026-01-01T00:00Z and `Math.random` is seeded, which keeps conversion deterministic. Conversion

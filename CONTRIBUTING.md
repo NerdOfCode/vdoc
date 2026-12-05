@@ -37,8 +37,8 @@ Dependencies run `core` ← `interpreter`, `renderer` ← `html` ← `cli`.
 | `core` | model records, `.vdoc` parser and writer, `LayoutEngine` (anchor math and reflow), `Reflow`, `Paragraphs`, `ImageDiff` (SSIM/MAE) |
 | `interpreter` | screenshot pipeline: OpenCV and Tess4J. Test fixtures: `FixtureGenerator` (synthetic UIs with ground truth) |
 | `renderer` | JavaFX scene builder, PNG snapshot, viewer, text selection |
-| `html` | HTML conversion: embedded WebKit, loopback file server, network guard, DOM extraction script |
-| `cli` | the `vdoc` command |
+| `html` | HTML conversion: embedded WebKit, loopback file server, network guard, egress proxy, DOM extraction script |
+| `cli` | the `vdoc` command; `ConvertWorker` (conversion in a separate, limited JVM) and `Sandbox` (macOS profile) |
 
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) walks through both pipelines.
 

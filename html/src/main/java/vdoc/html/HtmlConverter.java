@@ -2,6 +2,7 @@ package vdoc.html;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.net.URI;
 import java.nio.file.Path;
@@ -60,24 +61,33 @@ public final class HtmlConverter {
         System.setProperty("com.sun.webkit.useHTTP2Loader", "false");
     }
 
-    /** @param userAgent sent with every request; null keeps WebKit's own ("JavaFX … PPC Mac OS X") */
+    /**
+     * @param userAgent sent with every request; null keeps WebKit's own ("JavaFX … PPC Mac OS X")
+     * @param serverPort loopback port for a local page's server; 0 picks a free one
+     * @param egressProxy for URLs: send every request through this HTTP proxy (an {@link EgressProxy})
+     *                    instead of connecting directly; null connects directly
+     */
     public record Options(int width, int height, boolean javascript, long timeoutMillis, long settleMillis,
-                          int maxHeight, int imageScale, Path root, String userAgent) {
+                          int maxHeight, int imageScale, Path root, String userAgent, int serverPort,
+                          InetSocketAddress egressProxy) {
         /** A current Safari on macOS, which is what this WebKit build actually is. */
         public static final String SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
             + "(KHTML, like Gecko) Version/18.4 Safari/605.1.15";
-        public static final Options DEFAULT = new Options(1280, 800, false, 15_000, 500, 20_000, 2, null, SAFARI);
+        public static final Options DEFAULT = new Options(1280, 800, false, 15_000, 500, 20_000, 2, null, SAFARI, 0, null);
 
         public Options {
             if (width < 100 || height < 100) throw new IllegalArgumentException("viewport must be at least 100x100");
             if (imageScale < 1 || imageScale > 4) throw new IllegalArgumentException("image scale must be 1..4");
+            if (serverPort < 0 || serverPort > 65535) throw new IllegalArgumentException("bad server port " + serverPort);
         }
 
-        public Options withViewport(int w, int h) { return new Options(w, h, javascript, timeoutMillis, settleMillis, maxHeight, imageScale, root, userAgent); }
-        public Options withJavascript(boolean js) { return new Options(width, height, js, timeoutMillis, settleMillis, maxHeight, imageScale, root, userAgent); }
-        public Options withTimeout(long ms) { return new Options(width, height, javascript, ms, settleMillis, maxHeight, imageScale, root, userAgent); }
-        public Options withRoot(Path r) { return new Options(width, height, javascript, timeoutMillis, settleMillis, maxHeight, imageScale, r, userAgent); }
-        public Options withUserAgent(String ua) { return new Options(width, height, javascript, timeoutMillis, settleMillis, maxHeight, imageScale, root, ua); }
+        public Options withViewport(int w, int h) { return new Options(w, h, javascript, timeoutMillis, settleMillis, maxHeight, imageScale, root, userAgent, serverPort, egressProxy); }
+        public Options withJavascript(boolean js) { return new Options(width, height, js, timeoutMillis, settleMillis, maxHeight, imageScale, root, userAgent, serverPort, egressProxy); }
+        public Options withTimeout(long ms) { return new Options(width, height, javascript, ms, settleMillis, maxHeight, imageScale, root, userAgent, serverPort, egressProxy); }
+        public Options withRoot(Path r) { return new Options(width, height, javascript, timeoutMillis, settleMillis, maxHeight, imageScale, r, userAgent, serverPort, egressProxy); }
+        public Options withUserAgent(String ua) { return new Options(width, height, javascript, timeoutMillis, settleMillis, maxHeight, imageScale, root, ua, serverPort, egressProxy); }
+        public Options withServerPort(int port) { return new Options(width, height, javascript, timeoutMillis, settleMillis, maxHeight, imageScale, root, userAgent, port, egressProxy); }
+        public Options withEgressProxy(InetSocketAddress proxy) { return new Options(width, height, javascript, timeoutMillis, settleMillis, maxHeight, imageScale, root, userAgent, serverPort, proxy); }
     }
 
     /**
@@ -120,7 +130,7 @@ public final class HtmlConverter {
         String sha = sha256(Files.readAllBytes(entry));
         Log.debug("convert", "local page %s, site root %s (offline)", entry, root);
         FxRuntime.start();
-        try (LocalServer server = new LocalServer(root, entry, opt.javascript() ? INJECT : INJECT.substring(0, INJECT.indexOf("<script>")));
+        try (LocalServer server = new LocalServer(root, entry, opt.javascript() ? INJECT : INJECT.substring(0, INJECT.indexOf("<script>")), opt.serverPort());
              NetworkGuard guard = NetworkGuard.offline(server.entryUri())) {
             return run(server.entryUri().toString(), sha, false, page -> waitForLocalSettle(page, server), guard::blocked);
         }
@@ -133,7 +143,7 @@ public final class HtmlConverter {
         if (opt.root() != null) throw new IllegalArgumentException("--root applies to local files only");
         Log.debug("convert", "remote page %s (network enabled: its own origin and public addresses)", url);
         FxRuntime.start();
-        try (NetworkGuard guard = NetworkGuard.publicOnly(url)) {
+        try (NetworkGuard guard = NetworkGuard.publicOnly(url, opt.egressProxy())) {
             return run(url.toString(), null, true, this::waitForRemoteSettle, guard::blocked);
         }
     }

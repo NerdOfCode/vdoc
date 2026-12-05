@@ -51,7 +51,7 @@ class NetworkGuardTest {
 
     @Test
     void publicOnlyAllowsTheEntryOriginButNotOtherPrivateHosts() {
-        try (NetworkGuard g = NetworkGuard.publicOnly(URI.create("http://localhost:3000/"))) {
+        try (NetworkGuard g = NetworkGuard.publicOnly(URI.create("http://localhost:3000/"), null)) {
             assertNotEquals(Proxy.Type.HTTP, g.select(URI.create("http://LOCALHOST:3000/x")).getFirst().type());
             for (String u : new String[]{"http://localhost:3001/", "http://127.0.0.1:3000/",
                 "http://169.254.169.254/latest/meta-data/", "http://10.0.0.5/admin", "http://[fd00::1]/"}) {

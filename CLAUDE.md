@@ -62,7 +62,14 @@ the root `build.gradle.kts` (`fxPlatform`).
   `LocalServer` on 127.0.0.1. Page scripts are off unless `--js`. `NetworkGuard` (a default `ProxySelector`)
   allows only that server's origin for local pages, and the entry origin plus public addresses for URLs; it only
   works because WebKit's legacy loader is forced (`com.sun.webkit.useHTTP2Loader=false`, set in cli and
-  html test JVM args — don't remove it).
+  html test JVM args — don't remove it). `EgressProxy` is the filtering HTTP proxy a URL worker must use.
+- **cli** (convert) — `convert` runs the conversion in a `ConvertWorker`: a child JVM (`vdoc __convert-worker`,
+  hidden command) with `--max-time`/`--max-memory` limits, an emptied environment, and on macOS a
+  `sandbox-exec` profile from `Sandbox` (network only to one loopback port, no reads in home/temp except
+  an allow-list, writes only to its temp folder, exec only `java`). The worker needs
+  `-Djava.net.preferIPv4Stack=true` (the profile's `localhost` doesn't match IPv4-mapped IPv6) and its
+  working directory inside its own folder. Other OSes need `--no-sandbox`. `SandboxTest` checks the OS
+  really enforces the profile.
 - **cli** — `Main.run(args, out, err)` dispatches subcommands with the small `Args` parser; returns exit
   codes `0` ok, `1` validation below threshold, `2` usage, `3` I/O/runtime. `MainTest` calls `run` directly.
 

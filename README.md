@@ -178,8 +178,10 @@ Read this before you rely on VDOC for anything.
 - **Scripts don't run unless you pass `--js`.** Without it you get the HTML as served, so a React or
   Vue app converts as its empty shell. VDOC warns when a page had scripts that didn't run.
 - **Slow pages are cut short.** A page that never settles is converted as it is when `--timeout` (15 s)
-  expires, with a warning. The timeout covers only that wait, not the whole conversion: loading,
-  extraction and painting afterwards have no limit.
+  expires, with a warning. The whole conversion, start to finish, is stopped at `--max-time` (60 s),
+  and when it uses more than `--max-memory` (2 GB). Then no file is written.
+- **Each conversion starts a fresh JVM.** That adds a second or two, mostly for JavaFX unpacking its
+  native libraries into the worker's temporary folder.
 - **Lost in conversion:** the page's own fonts, underlines and other text decorations, shadows,
   gradients and transforms (background images are kept as rasters), open shadow DOM and cross-origin
   iframes. Only blocks of plain text become rewrappable paragraphs.
@@ -188,16 +190,26 @@ Read this before you rely on VDOC for anything.
 
 ### Security
 
-- **HTML conversion is not sandboxed.** The page loads in JavaFX's embedded WebKit inside the VDOC
-  process. That engine gets security fixes on JavaFX's release schedule, not your browser's, and VDOC
-  adds no OS-level isolation: no separate process, no memory limit, and no limit on total run time. Don't
-  run `convert` as a service for HTML or URLs from people you don't trust.
+- **WebKit is old and unhardened.** The page loads in JavaFX's embedded WebKit, which gets security
+  fixes on JavaFX's release schedule, not your browser's. So `convert` runs it in a separate worker
+  process that it stops at `--max-time` or `--max-memory`, with an empty environment (no tokens or keys
+  from your shell).
+- **The sandbox is macOS only.** On macOS the worker runs under `sandbox-exec`. It can't read files in
+  your home folder, external volumes or temp folders except the JDK, VDOC itself, the page's folder and
+  your fonts (file names and sizes stay visible). It can only write to its own temporary folder, can't
+  start other programs, and can connect only to its own local file server or, for a URL, to VDOC's
+  network filter. On Linux and Windows `convert` refuses to run unless you pass `--no-sandbox`. The
+  profile starts from "allow everything" and takes away files, network and programs, because JavaFX
+  needs many system services. A WebKit exploit could still talk to those services, so this is a strong
+  extra layer, not a guarantee. Treat a hosted converter as handling hostile input anyway.
 - **`--js` runs the page's JavaScript.** Scripts are off by default. Only pass `--js` for pages you'd
   trust in an older browser.
-- **Network limits are a filter inside the JVM.** A local file can reach only VDOC's own file server,
-  which serves just the page's folder (or `--root`). A URL can reach its own origin and the public
-  internet, but not other loopback ports or private, link-local (cloud metadata) or other internal
-  addresses, even after a redirect. These checks run in Java, not in the operating system.
+- **What a page can reach.** A local file reaches only VDOC's own file server, which serves just the
+  page's folder (or `--root`). A URL reaches its own origin and the public internet, but not other
+  loopback ports or private, link-local (cloud metadata) or other internal addresses, even after a
+  redirect. For a URL, every request goes through a filtering proxy in the main VDOC process, which
+  connects to the exact address it checked. With the sandbox, the worker can't get around it.
+  With `--no-sandbox` only Java-level filters remain.
 - **Opening a `.vdoc` is safe.** The format has no scripting. Clicking a link in the viewer does open
   it in your system browser, though, and links can point at any absolute `http(s)`, `mailto:` or
   `file:` URL. Hover first: the viewer shows the URL.
@@ -227,6 +239,7 @@ Read this before you rely on VDOC for anything.
 ```sh
 vdoc capture screenshot.png -o page.vdoc      # [--no-ocr] [--no-images] [--tessdata DIR] [--lang eng] [--scale N]
 vdoc convert page.html -o page.vdoc           # [--width 1280] [--height 800] [--js] [--root DIR] [--timeout MS] [--reference PNG]
+                                              #   [--max-time 60] [--max-memory 2048] [--no-sandbox]
 vdoc convert https://example.com -o page.vdoc # same options except --root; plus [--user-agent UA]
 vdoc view page.vdoc                           # [--font FAMILY]
 vdoc render page.vdoc -o output.png           # [--width W] [--height H] [--font FAMILY]; with only --width,

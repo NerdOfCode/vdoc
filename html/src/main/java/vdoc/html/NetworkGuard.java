@@ -27,7 +27,8 @@ import vdoc.core.Log;
  *   <li>{@link #publicOnly}: the origin given (the page the user asked for, which may be a local dev
  *       server) and hosts that resolve only to public addresses are reachable. Loopback, private,
  *       link-local (cloud metadata), carrier-grade NAT, unique-local and multicast addresses are blocked,
- *       including after a redirect.</li>
+ *       including after a redirect. With an upstream {@link EgressProxy}, every http(s) request goes to
+ *       it instead and the proxy decides, connecting to the very address it checked.</li>
  * </ul>
  *
  * <p>This is a filter inside the JVM, not an OS-level sandbox. Hosts are resolved here and again by the
@@ -42,23 +43,28 @@ final class NetworkGuard extends ProxySelector implements AutoCloseable {
     private final String allowedHost;
     private final int allowedPort;
     private final boolean publicInternet;
+    private final Proxy upstream;
     private final List<String> blocked = new ArrayList<>();
 
-    private NetworkGuard(URI allowed, boolean publicInternet) {
+    private NetworkGuard(URI allowed, boolean publicInternet, InetSocketAddress upstream) {
         this.previous = ProxySelector.getDefault();
         this.allowedHost = host(allowed);
         this.allowedPort = port(allowed);
         this.publicInternet = publicInternet;
+        this.upstream = upstream == null ? null : new Proxy(Proxy.Type.HTTP, upstream);
     }
 
     /** Allows only {@code origin} (scheme, host and port); everything else is blocked. */
     static NetworkGuard offline(URI origin) {
-        return install(new NetworkGuard(origin, false));
+        return install(new NetworkGuard(origin, false, null));
     }
 
-    /** Allows {@code entry}'s own origin and any host on the public internet. */
-    static NetworkGuard publicOnly(URI entry) {
-        return install(new NetworkGuard(entry, true));
+    /**
+     * Allows {@code entry}'s own origin and any host on the public internet.
+     * @param upstream an {@link EgressProxy} that makes that decision instead; null to decide here
+     */
+    static NetworkGuard publicOnly(URI entry, InetSocketAddress upstream) {
+        return install(new NetworkGuard(entry, true, upstream));
     }
 
     private static NetworkGuard install(NetworkGuard g) {
@@ -69,6 +75,8 @@ final class NetworkGuard extends ProxySelector implements AutoCloseable {
     @Override
     public synchronized List<Proxy> select(URI uri) {
         String host = host(uri);
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (upstream != null && (scheme.equals("http") || scheme.equals("https"))) return List.of(upstream);
         if (host != null && host.equals(allowedHost) && port(uri) == allowedPort) {
             return List.of(Proxy.NO_PROXY);
         }
@@ -145,7 +153,7 @@ final class NetworkGuard extends ProxySelector implements AutoCloseable {
         }
     }
 
-    private static String host(URI uri) {
+    static String host(URI uri) {
         String h = uri.getHost();
         if (h == null) return null;
         h = h.toLowerCase(Locale.ROOT);
@@ -154,7 +162,7 @@ final class NetworkGuard extends ProxySelector implements AutoCloseable {
         return h;
     }
 
-    private static int port(URI uri) {
+    static int port(URI uri) {
         if (uri.getPort() != -1) return uri.getPort();
         String s = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         return switch (s) {
